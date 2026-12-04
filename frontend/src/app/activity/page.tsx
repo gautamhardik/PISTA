@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage, type ActivityItem } from "@/lib/api";
 import { formatLatency, timeAgo } from "@/lib/utils";
-import { RiskBadge, ActionBadge, PageHeader, EmptyState, BackendError } from "@/components/ui/primitives";
+import { RiskBadge, ActionBadge, EmptyState, BackendError } from "@/components/ui/primitives";
 import { Activity as ActivityIcon, Radio, RefreshCw } from "lucide-react";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import { cn } from "@/lib/utils";

@@ -3,20 +3,11 @@
 import { useState } from "react";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
-  Cpu,
-  ShieldCheck,
-  CheckCircle2,
-  Layers,
   GitBranch,
-  Terminal,
-  ShieldAlert,
   Award,
   Sliders,
-  Sparkles,
-  TrendingDown,
   RotateCcw,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 export default function ModelGovernancePage() {
   const [tauReview, setTauReview] = useState<number>(0.25);

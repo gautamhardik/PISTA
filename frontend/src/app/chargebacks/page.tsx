@@ -5,7 +5,6 @@ import { api, errorMessage, type DisputeCase } from "@/lib/api";
 import { NoticeBanner, BackendError } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
-  FileCheck2,
   Download,
   Copy,
   CheckCircle2,
@@ -15,7 +14,6 @@ import {
   Loader2,
   ShieldCheck,
   RefreshCw,
-  Clock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -125,8 +123,7 @@ Items marked ${TBA} must be attached before any real submission.
     setSubmitError(null);
 
     try {
-      const letter = generateRepresentationLetter(selectedCase);
-      await api.submitDisputeEvidence(selectedCase.id, letter);
+      await api.submitDisputeEvidence(selectedCase.id);
       
       // Update local status
       setDisputes((prev) =>

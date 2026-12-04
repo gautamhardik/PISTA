@@ -1098,7 +1098,7 @@ export const api = {
   // The backend has no /disputes endpoint: these are always sample data, marked isDemo.
   disputes: async (): Promise<DisputeCase[]> =>
     markDemo(handleFallback<DisputeCase[]>("/api/v1/disputes")),
-  submitDisputeEvidence: async (disputeId: string, _representationText: string) =>
+  submitDisputeEvidence: async (disputeId: string) =>
     markDemo({ status: "simulated", dispute_id: disputeId, status_code: "EVIDENCE_SUBMITTED" }),
 
   activity: () => request<ActivityItem[]>("/api/v1/activity"),

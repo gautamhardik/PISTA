@@ -18,7 +18,7 @@ import {
   Area,
   CartesianGrid,
 } from "recharts";
-import { Database, Activity, RefreshCw, Info, Download, ArrowUpRight, TrendingUp } from "lucide-react";
+import { Database, Activity, Info, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const RISK_TIER_COLORS: Record<string, string> = {
@@ -28,7 +28,6 @@ const RISK_TIER_COLORS: Record<string, string> = {
   CRITICAL: "#f43f5e",
 };
 
-const PIE_TIER_COLORS = ["#f43f5e", "#f97316", "#10b981", "#f59e0b"];
 
 export default function AnalyticsPage() {
   const [activeTab, setActiveTab] = useState<"benchmark" | "live">("benchmark");

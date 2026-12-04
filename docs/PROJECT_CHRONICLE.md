@@ -69,6 +69,7 @@
 | T2 | 2026-12-04 | After fix pass (+23 tests in `tests/test_hardening.py`) | `python -m pytest -q`: 35 passed; `ruff check backend/app backend/tests`: clean; `ruff check --select S --ignore S101 backend/app`: clean | +23 tests | Local run, Python 3.13.9, Windows |
 | T4 | 2026-12-04 | First GitHub Actions run on `937ca98` | Run 47370456201: backend (lint, security lint, tests) and frontend (type check, build) jobs passed; ESLint step is non-blocking | — | Source: `gh run watch` output |
 | T6 | 2026-12-04 | GitHub Actions on `35933c6` (lint now blocking) | Run 47376288489: attempt 1 failed in the frontend Build step (`next/font/google` could not download the Outfit font); attempt 2 passed all steps with no code change | — | Build depends on fonts.gstatic.com being reachable |
+| T7 | 2026-12-04 | Frontend lint warnings removed | `eslint src`: 0 problems (was 47 warnings); `tsc --noEmit`: exit 0; `next build`: compiled | -47 warnings | Local run |
 | T5 | 2026-12-04 | Frontend lint fix | `eslint src`: 0 errors, 47 warnings (was 24 errors); `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered; `npm run lint`: exit 0 | -24 errors | Local run; pages not exercised in a browser |
 | T3 | 2026-12-04 | Frontend after fix pass | `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered (reported by the frontend work, tsc re-run confirmed); `eslint src`: 24 errors, 49 warnings | — | Lint not clean |
 
@@ -108,7 +109,6 @@
 - Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but not installed or run locally); Docker images not built after the Dockerfile change (non-root user).
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser. This includes the reload/retry buttons after the data-loading restructure of 2026-12-04.
 - Font rendering after the switch to `@fontsource` was not checked in a browser.
-- Frontend ESLint: 0 errors, 47 warnings (unused imports, `react-hooks/exhaustive-deps`).
 - `SUBMISSION.md` video narration and `.gitlab/duo` flow texts still describe an autonomous agent; `scripts/duo_agent_demo.py` is a scripted walkthrough.
 - Frontend home/model pages still show static metric text (PR-AUC 0.5450, ROC-AUC 0.9130, "PostgreSQL 16"); `src/lib/store.tsx` seeds one sample case.
 - Existing SQLite files keep old 8-character transaction ids; new ids are 16 hex characters. No migration is needed (column is 64 wide).
@@ -152,6 +152,7 @@ PISTA/
 - **Then (user request):** `- scripts/finalize_masterpiece.py` (depended on the deleted video scripts and contained a local machine path). No other tracked file referenced it. It remains in git history.
 - **Then (user request): frontend lint errors fixed.** `~ frontend/src/app/{activity,analytics,cases,chargebacks,settings}/page.tsx` (data loading moved into the effect with a `reloadKey` state; buttons and retry bump the key), `~ analyze/page.tsx` (typed Razorpay objects, static import of `presets.json` instead of `require`), `~ result/page.tsx`, `~ lib/api.ts` (`any` replaced with `unknown` or concrete types), `~ components/visuals/{ParticleField,RiskScoreRing}.tsx`. ESLint is now a blocking step in `.github/workflows/ci.yml` and in the `lint:frontend` job of `.gitlab-ci.yml`. Behaviour change: on the analytics page the spinner on a timeframe change is set in the click handler. 47 lint warnings (unused imports, hook dependencies) remain.
 - **Then (user approved): fonts self-hosted.** `~ frontend/src/app/layout.tsx` (the six `next/font/google` families replaced by `@fontsource/*` latin CSS imports), `~ frontend/src/app/globals.css` (`--font-*` variables defined in `:root`), `~ frontend/package.json`, `~ package-lock.json` (+6 `@fontsource` packages, all OFL-licensed fonts). Local `next build` succeeds with 15 woff2 files bundled and no network download; `tsc` clean; lint 0 errors. Fonts were not compared visually in a browser; `next/font` fallback metric adjustment is no longer applied.
+- **Then (user request): 47 lint warnings fixed.** All were unused code: 41 unused imports removed across `frontend/src/app/*/page.tsx` and `lib/store.tsx`; `- PIE_TIER_COLORS` (analytics), `- copiedKey` state (settings), `- activeTab` state and its four hover handlers (home page; the value was never read), unused `model` destructure (result), and the unused text parameter of `api.submitDisputeEvidence` (the call is a simulation and never sent the text). No visible behaviour change intended; not checked in a browser.
 - **Next:** see §2.
 
 ## 14. Glossary

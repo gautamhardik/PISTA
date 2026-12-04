@@ -5,20 +5,12 @@ import { api, errorMessage, isDemoData, type HealthResponse, type ReadinessRespo
 import { BackendError } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
-  ShieldCheck,
   Server,
-  Database,
-  Key,
   CheckCircle2,
-  Cpu,
   Lock,
-  AlertCircle,
   RefreshCw,
   Zap,
   Radio,
-  Copy,
-  Terminal,
-  Activity,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +21,6 @@ export default function SettingsPage() {
   const [testLatency, setTestLatency] = useState<number | null>(null);
   const [testingPing, setTestingPing] = useState(false);
   const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [reloadKey, setReloadKey] = useState(0);

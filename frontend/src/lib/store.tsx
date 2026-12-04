@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useReducer, useEffect, ReactNode, Dispatch } from "react";
+import { createContext, useContext, useReducer, ReactNode, Dispatch } from "react";
 import type { PredictionResponse } from "@/lib/api";
 
 export interface CaseEntry {

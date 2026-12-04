@@ -2,23 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { api, errorMessage, isDemoData, type CaseItem } from "@/lib/api";
-import { PageHeader, StatusBadge, BackendError, NoticeBanner } from "@/components/ui/primitives";
+import { StatusBadge, BackendError, NoticeBanner } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
   Search,
-  Filter,
   Layers,
   Clock,
   UserCheck,
-  ShieldAlert,
-  AlertTriangle,
-  FileText,
   X,
   CheckCircle2,
   Lock,
   ArrowRight,
   History,
-  Activity,
 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";

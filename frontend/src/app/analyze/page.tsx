@@ -4,10 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorMessage, type TransactionInput, type PredictionResponse } from "@/lib/api";
 import { useApp } from "@/lib/store";
-import { PageHeader } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
-import { ArrowRight, CreditCard, Shield, User, Smartphone, AlertCircle, CheckCircle2, Loader2, Sparkles, ChevronDown } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { ArrowRight, CreditCard, Shield, Smartphone, AlertCircle, Loader2, Sparkles, ChevronDown } from "lucide-react";
 import presetsData from "@/lib/presets.json";
 
 interface RazorpayCheckoutResponse {

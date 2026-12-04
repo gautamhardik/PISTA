@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { LivingSignalNetwork } from "@/components/visuals/LivingSignalNetwork";
-import { PistaLogo, PistaMonolithEmblem } from "@/components/ui/PistaLogo";
-import { ArrowRight, Sparkles, Shield, Cpu, Activity, BarChart3, Zap, Terminal, Layers, ArrowUpRight, Play } from "lucide-react";
-import { useState } from "react";
+import { PistaLogo } from "@/components/ui/PistaLogo";
+import { ArrowRight, Sparkles, Shield, Cpu, Activity, Zap, Layers, ArrowUpRight } from "lucide-react";
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<number>(0);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#07080a] text-white">
@@ -114,7 +112,6 @@ export default function HomePage() {
         {/* 4 Interactive Kinetic Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div 
-            onMouseEnter={() => setActiveTab(0)}
             className="card-surface p-6 cursor-pointer group hover:border-[#C7F36B]/40 hover:-translate-y-1 transition-all duration-300"
           >
             <div className="w-8 h-8 rounded-lg bg-[#C7F36B]/10 border border-[#C7F36B]/25 flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-[#C7F36B]/20 transition-all">
@@ -128,7 +125,6 @@ export default function HomePage() {
           </div>
 
           <div 
-            onMouseEnter={() => setActiveTab(1)}
             className="card-surface p-6 cursor-pointer group hover:border-[#3395ff]/40 hover:-translate-y-1 transition-all duration-300"
           >
             <div className="w-8 h-8 rounded-lg bg-[#3395ff]/10 border border-[#3395ff]/25 flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-[#3395ff]/20 transition-all">
@@ -142,7 +138,6 @@ export default function HomePage() {
           </div>
 
           <div 
-            onMouseEnter={() => setActiveTab(2)}
             className="card-surface p-6 cursor-pointer group hover:border-[#6366f1]/40 hover:-translate-y-1 transition-all duration-300"
           >
             <div className="w-8 h-8 rounded-lg bg-[#6366f1]/10 border border-[#6366f1]/25 flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-[#6366f1]/20 transition-all">
@@ -156,7 +151,6 @@ export default function HomePage() {
           </div>
 
           <div 
-            onMouseEnter={() => setActiveTab(3)}
             className="card-surface p-6 cursor-pointer group hover:border-emerald-500/40 hover:-translate-y-1 transition-all duration-300"
           >
             <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-emerald-500/20 transition-all">

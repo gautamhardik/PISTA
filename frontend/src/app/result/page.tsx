@@ -4,9 +4,9 @@ import { useApp } from "@/lib/store";
 import type { RiskFactor } from "@/lib/api";
 import type { LucideIcon } from "lucide-react";
 import { RiskScoreRing } from "@/components/visuals/RiskScoreRing";
-import { RiskBadge, ActionBadge, PageHeader } from "@/components/ui/primitives";
+import { ActionBadge } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
-import { ArrowLeft, CheckCircle, AlertTriangle, ShieldAlert, Cpu, Info, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowLeft, CheckCircle, AlertTriangle, ShieldAlert, Info, ChevronDown, ChevronUp } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { cn, formatLatency } from "@/lib/utils";
@@ -34,7 +34,7 @@ export default function ResultPage() {
     );
   }
 
-  const { risk, decision, explanation, telemetry, model, transaction_id } = prediction;
+  const { risk, decision, explanation, telemetry, transaction_id } = prediction;
 
   const decisionTheme: Record<string, { bg: string; text: string; icon: LucideIcon; border: string; glow: string; policyTitle: string; policyDesc: string }> = {
     APPROVE: {
