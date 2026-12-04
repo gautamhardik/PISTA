@@ -9,7 +9,7 @@
 
 ## 0. Briefing (read this first)
 - **Task:** PISTA (formerly "RiskGuard") is a payment-fraud scoring demo: a LightGBM model trained on the IEEE-CIS dataset, served by a FastAPI backend with a Next.js frontend and a Razorpay test-mode integration.
-- **Where we are:** a static audit on 2026-12-04 found about 60 problems. A fix pass on `main` (uncommitted, not pushed) removed the hard-coded fallbacks and fake telemetry, fixed the backend bugs, added an optional API key, made CI gate, and corrected README/SUBMISSION claims. Backend: 35 tests pass. Unrelated agent-workflow scaffolding and the unlicensed music were removed (358 files with the three dependent video scripts; 173 tracked files remain). Not fixed: leaked credentials in git history, ML methodology. See §2 and §13.
+- **Where we are:** a static audit on 2026-12-04 found about 60 problems. A fix pass, pushed to GitHub `main` as commits `55bbd6f` and `937ca98`, removed the hard-coded fallbacks and fake telemetry, fixed the backend bugs, added an optional API key, made CI gate, and corrected README/SUBMISSION claims. Backend: 35 tests pass. Unrelated agent-workflow scaffolding and the unlicensed music were removed (358 files with the three dependent video scripts; 173 tracked files remain). Not fixed: leaked credentials in git history, ML methodology. See §2 and §13.
 - **What the system is:** our code = backend (`backend/app`), frontend (`frontend/src`), notebooks. Borrowed = LightGBM, FastAPI, SQLAlchemy, Next.js, IEEE-CIS data (Kaggle), Razorpay API.
 - **Main strategic fact:** the reported model metrics come from the same validation set used for early stopping, thresholds and calibration, and serving does not reproduce training features. Metrics do not describe what the API serves.
 - **Next decision (user):** rotate the leaked Neon and Razorpay credentials, then decide on a git history rewrite; decide what to do with `scripts/finalize_masterpiece.py`.
@@ -25,7 +25,7 @@
 | Key external rules / decisions | Repo is public on GitHub (`gautamhardik/PISTA`), MIT licence |
 
 ## 2. Current State & Next Steps
-**Live / pending:** fix pass complete in the working tree on `main`; nothing committed or pushed. The deployed Vercel/GitLab instances still run the old code.
+**Live / pending:** fix pass pushed to GitHub `main` (`55bbd6f`, `937ca98`). GitHub Actions CI passes on `937ca98`. Whether the Vercel deployments rebuilt from this push, and the GitLab mirror, have not been checked.
 
 **Prioritised queue:**
 1. **[P0]** Rotate Neon DB password and Razorpay key/webhook secret (user) — *done when:* old values are rejected by the providers.
@@ -69,6 +69,7 @@
 | R1 | 2026-08-21 (metadata timestamp) | Champion LightGBM export | PR-AUC 0.545, ROC-AUC 0.913, Brier 0.0234 (`backend/artifacts/champion/metadata.json`) | — | Optimistic: no untouched test set, calibrator scored in-sample |
 | T1 | 2026-12-04 | Baseline test run before fixes | `python -m pytest -q` in `backend/`: 12 passed | — | Tests have weak assertions |
 | T2 | 2026-12-04 | After fix pass (+23 tests in `tests/test_hardening.py`) | `python -m pytest -q`: 35 passed; `ruff check backend/app backend/tests`: clean; `ruff check --select S --ignore S101 backend/app`: clean | +23 tests | Local run, Python 3.13.9, Windows |
+| T4 | 2026-12-04 | First GitHub Actions run on `937ca98` | Run 47370456201: backend (lint, security lint, tests) and frontend (type check, build) jobs passed; ESLint step is non-blocking | — | Source: `gh run watch` output |
 | T3 | 2026-12-04 | Frontend after fix pass | `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered (reported by the frontend work, tsc re-run confirmed); `eslint src`: 24 errors, 49 warnings | — | Lint not clean |
 
 ## 7. Evaluation — What to Trust
@@ -103,7 +104,7 @@
 - Notebooks 3, 4, 5 report different values for the same quantities (F1 at 0.5: 0.3854 vs 0.285); artifacts come from different runs.
 - ML methodology findings (audit §4) are not fixable without the raw data and a retrain.
 - No real user authentication; only an optional shared API key. The case audit actor is a self-declared `X-Actor` header.
-- Not verified: the new GitLab jobs (`gitleaks`, security lint) and `.github/workflows/ci.yml` have not run on a CI runner; YAML parses locally only.
+- Not verified: the new GitLab jobs (`gitleaks`, security lint) have not run on a GitLab runner. The GitHub workflow has run and passed (T4).
 - Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but not installed or run locally); Docker images not built after the Dockerfile change (non-root user).
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser.
 - `SUBMISSION.md` video narration and `.gitlab/duo` flow texts still describe an autonomous agent; `scripts/duo_agent_demo.py` is a scripted walkthrough.
@@ -143,7 +144,7 @@ PISTA/
   - `~ frontend/src/lib/api.ts` and pages under `frontend/src/app/` (errors shown instead of mock data; demo mode opt-in and labelled; hard-coded Razorpay key id removed), `~ frontend/next.config.ts` (build no longer ignores type errors), `~ frontend/.gitignore`
 - **Results:** backend `python -m pytest -q`: 35 passed (was 12). `ruff check` clean, including the `S` security rules. `python scripts/duo_agent_demo.py`: bug caught, suite passed. Frontend `tsc --noEmit` exit 0; ESLint 24 errors remain.
 - **Problems & causes:** `create_engine` crashed on `sqlite:///:memory:` because pool arguments were passed for SQLite (fixed). The old demo script would have overwritten the patched `signature.py` with an embedded copy (rewritten to back up and restore).
-- **Decisions:** work directly on `main` (user choice); no commit or push. Kept a demo path for the Razorpay presets behind `RAZORPAY_ALLOW_CLIENT_OVERRIDES` (default off, labelled in the response). Frontend lint left non-blocking but visible. ML findings left open (need data and a retrain).
+- **Decisions:** work directly on `main` (user choice); committed and pushed on the user's instruction as `55bbd6f` (removals) and `937ca98` (fixes). Kept a demo path for the Razorpay presets behind `RAZORPAY_ALLOW_CLIENT_OVERRIDES` (default off, labelled in the response). Frontend lint left non-blocking but visible. ML findings left open (need data and a retrain).
 - **Later the same day (user approved removal):** `- .agent/`, `- .agents/` (includes five third-party mp3 tracks with no licence), `- .gsd/`, `- adapters/`, `- GSD-STYLE.md`, `- PROJECT_RULES.md`, `- VERSION`, `- model_capabilities.yaml`, `- skills-lock.json`, `- scripts/validate-*`, `- scripts/search_repo.*`, `- scripts/setup_search.*`, the two agent-instruction files in `frontend/` (regenerated by `next dev`, so they are now in `frontend/.gitignore`). 355 deletions staged with `git rm`; `git ls-files | wc -l` = 176. Backend tests after removal: 35 passed. The files remain in git history.
 - **Then (user approved):** `- scripts/build_brag_video.py`, `- scripts/build_master_audio.py`, `- scripts/build_masterpiece_video.py` (they loaded the removed music track). No tracked file referenced them (`git grep`). `git ls-files | wc -l` = 173.
 - **Next:** see §2.
