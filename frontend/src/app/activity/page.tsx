@@ -13,24 +13,36 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadActivity() {
+  const [reloadKey, setReloadKey] = useState(0);
+
+  function loadActivity() {
     setLoading(true);
     setError(null);
-    try {
-      const data = await api.activity();
-      setActivityLog(data);
-    } catch (err) {
-      console.error("Failed to load activity:", err);
-      setActivityLog([]);
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
+    setReloadKey((k) => k + 1);
   }
 
   useEffect(() => {
-    loadActivity();
-  }, []);
+    let cancelled = false;
+    api
+      .activity()
+      .then((data) => {
+        if (cancelled) return;
+        setActivityLog(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("Failed to load activity:", err);
+        setActivityLog([]);
+        setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   return (
     <div className="relative min-h-screen px-6 lg:px-16 py-10 max-w-5xl mx-auto overflow-hidden">

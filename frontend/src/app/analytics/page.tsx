@@ -40,30 +40,11 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
 
-  const loadData = async (silent = false) => {
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const loadData = (silent = false) => {
     if (!silent) setLoading(true);
-    const [sumRes, liveRes] = await Promise.allSettled([
-      api.analytics(),
-      api.liveAnalytics(timeframe),
-    ]);
-    if (sumRes.status === "fulfilled") {
-      setSummary(sumRes.value);
-      setSummaryError(null);
-    } else {
-      console.error("Failed to load analytics summary", sumRes.reason);
-      setSummary(null);
-      setSummaryError(errorMessage(sumRes.reason));
-    }
-    if (liveRes.status === "fulfilled") {
-      setLive(liveRes.value);
-      setLiveError(null);
-    } else {
-      console.error("Failed to load live analytics", liveRes.reason);
-      setLive(null);
-      setLiveError(errorMessage(liveRes.reason));
-    }
-    setLastRefreshed(new Date());
-    if (!silent) setLoading(false);
+    setReloadKey((k) => k + 1);
   };
 
   const handleExportCSV = () => {
@@ -79,17 +60,44 @@ export default function AnalyticsPage() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `PISTA_Analytics_Benchmark_${Date.now()}.csv`);
+    link.setAttribute("download", `PISTA_Analytics_Benchmark_${lastRefreshed.getTime()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
+  // Loads on mount, when the timeframe changes, on manual reload, and every 15 seconds.
   useEffect(() => {
-    loadData(false);
-    const interval = setInterval(() => loadData(true), 15000);
-    return () => clearInterval(interval);
-  }, [timeframe]);
+    let cancelled = false;
+    const run = () =>
+      Promise.allSettled([api.analytics(), api.liveAnalytics(timeframe)]).then(([sumRes, liveRes]) => {
+        if (cancelled) return;
+        if (sumRes.status === "fulfilled") {
+          setSummary(sumRes.value);
+          setSummaryError(null);
+        } else {
+          console.error("Failed to load analytics summary", sumRes.reason);
+          setSummary(null);
+          setSummaryError(errorMessage(sumRes.reason));
+        }
+        if (liveRes.status === "fulfilled") {
+          setLive(liveRes.value);
+          setLiveError(null);
+        } else {
+          console.error("Failed to load live analytics", liveRes.reason);
+          setLive(null);
+          setLiveError(errorMessage(liveRes.reason));
+        }
+        setLastRefreshed(new Date());
+        setLoading(false);
+      });
+    run();
+    const interval = setInterval(run, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [timeframe, reloadKey]);
 
   // Benchmark queues as returned by the API (no invented defaults).
   type QueueRow = NonNullable<AnalyticsSummaryResponse["queues"]>[number];
@@ -364,7 +372,12 @@ export default function AnalyticsPage() {
                 {(["today", "7d", "30d"] as const).map((tw) => (
                   <button
                     key={tw}
-                    onClick={() => setTimeframe(tw)}
+                    onClick={() => {
+                      if (tw !== timeframe) {
+                        setLoading(true);
+                        setTimeframe(tw);
+                      }
+                    }}
                     className={cn(
                       "px-3 py-1 rounded-lg text-xs font-mono uppercase transition-all cursor-pointer",
                       timeframe === tw

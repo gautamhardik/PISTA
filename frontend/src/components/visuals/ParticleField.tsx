@@ -34,7 +34,7 @@ export function ParticleField({ className, mode = "hero", riskLevel }: Props) {
     const dpr = window.devicePixelRatio || 1;
     let animId: number;
     let nodes: Node[] = [];
-    let mouse = { x: -1000, y: -1000 };
+    const mouse = { x: -1000, y: -1000 };
     let width = 0;
     let height = 0;
     let resizeTimeout: NodeJS.Timeout;

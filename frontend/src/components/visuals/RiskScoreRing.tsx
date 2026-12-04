@@ -21,7 +21,7 @@ export function RiskScoreRing({
   const [animatedScore, setAnimatedScore] = useState(0);
 
   useEffect(() => {
-    let start = 0;
+    const start = 0;
     const duration = 1000;
     const startTime = performance.now();
 

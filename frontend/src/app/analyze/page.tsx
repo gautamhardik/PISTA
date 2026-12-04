@@ -8,10 +8,17 @@ import { PageHeader } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import { ArrowRight, CreditCard, Shield, User, Smartphone, AlertCircle, CheckCircle2, Loader2, Sparkles, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import presetsData from "@/lib/presets.json";
+
+interface RazorpayCheckoutResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
 
 declare global {
   interface Window {
-    Razorpay: any;
+    Razorpay: new (options: Record<string, unknown>) => { open: () => void };
   }
 }
 
@@ -35,7 +42,7 @@ export default function AnalyzePage() {
   const [deviceType, setDeviceType] = useState<string>("desktop");
 
   // Optional additional features from selected preset
-  const [additionalFeatures, setAdditionalFeatures] = useState<Record<string, any>>({});
+  const [additionalFeatures, setAdditionalFeatures] = useState<Record<string, unknown>>({});
 
   const buildPayload = (): TransactionInput => ({
     TransactionAmt: parseFloat(amount) || 150.0,
@@ -62,7 +69,7 @@ export default function AnalyzePage() {
 
       dispatch({ type: "SET_PREDICTION", payload: result });
       router.push("/result");
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
       setError(errorMessage(err));
       setLoading(false);
@@ -94,7 +101,7 @@ export default function AnalyzePage() {
         name: "PISTA Transaction Intelligence",
         description: "Live Gateway Test Payment Verification",
         order_id: order.order_id,
-        handler: async function (response: any) {
+        handler: async function (response: RazorpayCheckoutResponse) {
           setAnalysisStep("Verifying Razorpay HMAC-SHA256 signature & scoring…");
           try {
             const verification = await api.verifyRazorpayPayment({
@@ -117,7 +124,7 @@ export default function AnalyzePage() {
             });
             dispatch({ type: "SET_PREDICTION", payload: verification });
             router.push("/result");
-          } catch (err: any) {
+          } catch (err) {
             setError(errorMessage(err));
             setLoading(false);
           }
@@ -139,9 +146,9 @@ export default function AnalyzePage() {
 
       const rzp = new window.Razorpay(options);
       rzp.open();
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-      setError(err.message || "Could not launch Razorpay test mode checkout.");
+      setError(errorMessage(err) || "Could not launch Razorpay test mode checkout.");
       setLoading(false);
       setAnalysisStep(null);
     }
@@ -149,7 +156,6 @@ export default function AnalyzePage() {
 
   const applyPreset = (presetKey: "standard" | "high_risk" | "review_vector") => {
     try {
-      const presetsData = require("@/lib/presets.json");
       const preset = presetsData[presetKey];
       if (preset && preset.data) {
         const d = preset.data;

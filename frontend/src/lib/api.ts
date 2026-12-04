@@ -22,14 +22,14 @@ export interface TransactionInput {
   R_emaildomain?: string;
   DeviceType?: string;
   DeviceInfo?: string;
-  additional_features?: Record<string, any>;
+  additional_features?: Record<string, unknown>;
 }
 
 export interface RiskFactor {
   feature: string;
   shap_value: number;
   impact: "HIGH" | "MEDIUM" | "LOW";
-  feature_value?: any;
+  feature_value?: string | number | boolean | null;
 }
 
 export interface PredictionResponse {
@@ -241,7 +241,7 @@ export interface ModelMetadataResponse {
     model_service: boolean;
     feature_store: boolean;
     database: boolean;
-    decision_policy: Record<string, any>;
+    decision_policy: Record<string, unknown>;
     status: string;
   };
 }
@@ -1065,7 +1065,7 @@ export const api = {
     razorpay_order_id: string;
     razorpay_payment_id: string;
     razorpay_signature: string;
-    customer_metadata?: Record<string, any>;
+    customer_metadata?: Record<string, unknown>;
   }) =>
     request<PredictionResponse>("/api/v1/payments/razorpay/verify", {
       method: "POST",

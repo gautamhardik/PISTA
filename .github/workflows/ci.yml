@@ -47,7 +47,5 @@ jobs:
         run: node node_modules/typescript/bin/tsc --noEmit
       - name: Build
         run: npm run build
-      # Lint is reported but does not block: 24 existing errors are still open.
-      - name: Lint (non-blocking)
+      - name: Lint
         run: npm run lint
-        continue-on-error: true

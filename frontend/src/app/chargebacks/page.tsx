@@ -29,26 +29,37 @@ export default function ChargebackResponderPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const loadDisputes = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await api.disputes();
-      setDisputes(data);
-      if (data.length > 0 && !selectedCase) {
-        setSelectedCase(data[0]);
-      }
-    } catch (e) {
-      console.error("Failed to load disputes:", e);
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const loadDisputes = () => {
+    setLoading(true);
+    setError(null);
+    setReloadKey((k) => k + 1);
   };
 
   useEffect(() => {
-    loadDisputes();
-  }, []);
+    let cancelled = false;
+    api
+      .disputes()
+      .then((data) => {
+        if (cancelled) return;
+        setDisputes(data);
+        setError(null);
+        // Keep the current selection; pick the first dispute only when nothing is selected.
+        setSelectedCase((prev) => prev ?? data[0] ?? null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        console.error("Failed to load disputes:", e);
+        setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   const generateRepresentationLetter = (c: DisputeCase) => {
     const TBA = "[evidence to be attached]";

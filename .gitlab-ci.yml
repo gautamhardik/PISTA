@@ -51,22 +51,9 @@ lint:frontend:
   script:
     - cd frontend
     - npm ci
+    - npm run lint
     - node node_modules/typescript/bin/tsc --noEmit
     - npm run build
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == "main"'
-
-# ESLint is reported but does not gate: existing errors are still open. The job shows
-# as a warning in the pipeline instead of hiding the result behind `|| true`.
-lint:frontend_eslint:
-  stage: plan_and_lint
-  image: node:20-alpine
-  script:
-    - cd frontend
-    - npm ci
-    - npm run lint
-  allow_failure: true
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'

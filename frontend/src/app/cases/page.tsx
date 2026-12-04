@@ -54,25 +54,36 @@ export default function CasesPage() {
   const [investigatorNote, setInvestigatorNote] = useState("");
   const [resolutionReason, setResolutionReason] = useState("customer_verified");
 
-  const loadCases = async () => {
-    try {
-      setLoading(true);
-      const data = await api.cases();
-      setCases(data);
-      setIsDemo(isDemoData(data));
-      setError(null);
-    } catch (err: any) {
-      console.error(err);
-      setCases([]);
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const loadCases = () => {
+    setLoading(true);
+    setReloadKey((k) => k + 1);
   };
 
   useEffect(() => {
-    loadCases();
-  }, []);
+    let cancelled = false;
+    api
+      .cases()
+      .then((data) => {
+        if (cancelled) return;
+        setCases(data);
+        setIsDemo(isDemoData(data));
+        setError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error(err);
+        setCases([]);
+        setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   const openCaseDetail = async (c: CaseItem) => {
     setSelectedCase(c);
@@ -103,7 +114,7 @@ export default function CasesPage() {
           ? "Simulated (demo mode): this change was not saved anywhere."
           : "Case status saved."
       );
-      await loadCases();
+      loadCases();
       
       // Refresh audit
       const audits = await api.caseAudit(selectedCase.id);
@@ -115,7 +126,7 @@ export default function CasesPage() {
         resolution: resolutionReason,
         investigator_note: investigatorNote,
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
       alert(errorMessage(err));
     } finally {

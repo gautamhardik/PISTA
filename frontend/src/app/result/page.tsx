@@ -1,6 +1,8 @@
 "use client";
 
 import { useApp } from "@/lib/store";
+import type { RiskFactor } from "@/lib/api";
+import type { LucideIcon } from "lucide-react";
 import { RiskScoreRing } from "@/components/visuals/RiskScoreRing";
 import { RiskBadge, ActionBadge, PageHeader } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
@@ -34,7 +36,7 @@ export default function ResultPage() {
 
   const { risk, decision, explanation, telemetry, model, transaction_id } = prediction;
 
-  const decisionTheme: Record<string, { bg: string; text: string; icon: any; border: string; glow: string; policyTitle: string; policyDesc: string }> = {
+  const decisionTheme: Record<string, { bg: string; text: string; icon: LucideIcon; border: string; glow: string; policyTitle: string; policyDesc: string }> = {
     APPROVE: {
       bg: "bg-emerald-500/15",
       text: "text-emerald-400",
@@ -292,7 +294,7 @@ export default function ResultPage() {
 
           {explanation.top_factors && explanation.top_factors.length > 0 ? (
             <div className="space-y-3">
-              {explanation.top_factors.map((factor: any, idx: number) => {
+              {explanation.top_factors.map((factor: RiskFactor, idx: number) => {
                 const isUnavailable = factor.feature_value === undefined || factor.feature_value === null || String(factor.feature_value).toLowerCase() === "nan" || String(factor.feature_value).toLowerCase() === "none";
                 return (
                   <div
@@ -341,7 +343,7 @@ export default function ResultPage() {
                 Data Availability Protocol
               </span>
               <p className="leading-relaxed font-sans text-zinc-400">
-                PISTA's production model evaluates 492 engineered features. Payment gateways provide a subset of telemetry fields at checkout. Missing provider signals follow standard tree-based NaN imputation paths.
+                PISTA&apos;s production model evaluates 492 engineered features. Payment gateways provide a subset of telemetry fields at checkout. Missing provider signals follow standard tree-based NaN imputation paths.
               </p>
             </div>
           </div>

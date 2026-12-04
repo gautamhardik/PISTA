@@ -32,22 +32,31 @@ export default function SettingsPage() {
   const [copiedKey, setCopiedKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const checkHealth = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [h, r] = await Promise.all([api.health(), api.readiness()]);
-      setHealth(h);
-      setReadiness(r);
-    } catch (err) {
-      console.error("Health check failed", err);
-      setHealth(null);
-      setReadiness(null);
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([api.health(), api.readiness()])
+      .then(([h, r]) => {
+        if (cancelled) return;
+        setHealth(h);
+        setReadiness(r);
+        setError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("Health check failed", err);
+        setHealth(null);
+        setReadiness(null);
+        setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   const runLatencyTest = async () => {
     setTestingPing(true);
@@ -71,9 +80,11 @@ export default function SettingsPage() {
     }, 800);
   };
 
-  useEffect(() => {
-    checkHealth();
-  }, []);
+  const checkHealth = () => {
+    setLoading(true);
+    setError(null);
+    setReloadKey((k) => k + 1);
+  };
 
   return (
     <div className="relative min-h-screen px-6 lg:px-16 py-10 max-w-6xl mx-auto overflow-hidden">
