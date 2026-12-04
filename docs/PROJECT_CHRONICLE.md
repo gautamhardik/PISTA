@@ -70,6 +70,7 @@
 | T4 | 2026-12-04 | First GitHub Actions run on `937ca98` | Run 47370456201: backend (lint, security lint, tests) and frontend (type check, build) jobs passed; ESLint step is non-blocking | — | Source: `gh run watch` output |
 | T6 | 2026-12-04 | GitHub Actions on `35933c6` (lint now blocking) | Run 47376288489: attempt 1 failed in the frontend Build step (`next/font/google` could not download the Outfit font); attempt 2 passed all steps with no code change | — | Build depends on fonts.gstatic.com being reachable |
 | T7 | 2026-12-04 | Frontend lint warnings removed | `eslint src`: 0 problems (was 47 warnings); `tsc --noEmit`: exit 0; `next build`: compiled | -47 warnings | Local run |
+| T9 | 2026-12-04 | GitLab pipeline 3154863948 on `2c4fbbe` (scan without caches) | All 12 automated jobs passed, including `secure:secret_detection` and both Docker image builds; pipeline status `manual`, waiting on `govern:human_approval_gate` | — | Source: GitLab pipelines API |
 | T8 | 2026-12-04 | First GitLab pipeline with the new CI (`9543855`, pipeline 3154840495) | Passed: `lint:backend`, `lint:frontend`, `verify:test_suites`, `verify:latency_benchmark`, `secure:security_lint`, `secure:crypto_hmac_audit`. Failed: `secure:secret_detection`. Skipped: 6 later jobs | — | Source: GitLab pipelines API; cause of failure not yet known |
 | T5 | 2026-12-04 | Frontend lint fix | `eslint src`: 0 errors, 47 warnings (was 24 errors); `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered; `npm run lint`: exit 0 | -24 errors | Local run; pages not exercised in a browser |
 | T3 | 2026-12-04 | Frontend after fix pass | `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered (reported by the frontend work, tsc re-run confirmed); `eslint src`: 24 errors, 49 warnings | — | Lint not clean |
@@ -106,8 +107,7 @@
 - Notebooks 3, 4, 5 report different values for the same quantities (F1 at 0.5: 0.3854 vs 0.285); artifacts come from different runs.
 - ML methodology findings (audit §4) are not fixable without the raw data and a retrain.
 - No real user authentication; only an optional shared API key. The case audit actor is a self-declared `X-Actor` header.
-- GitLab stages after `secure` (package, configure, monitor, govern) have not yet been seen to run with the new CI.
-- Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but not installed or run locally); Docker images not built after the Dockerfile change (non-root user).
+- Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but never run against a database). The Docker images build in GitLab CI (T9) but the containers were not run.
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser. This includes the reload/retry buttons after the data-loading restructure of 2026-12-04.
 - Font rendering after the switch to `@fontsource` was not checked in a browser.
 - `SUBMISSION.md` video narration and `.gitlab/duo` flow texts still describe an autonomous agent; `scripts/duo_agent_demo.py` is a scripted walkthrough.
