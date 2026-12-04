@@ -25,7 +25,7 @@
 | Key external rules / decisions | Repo is public on GitHub (`gautamhardik/PISTA`), MIT licence |
 
 ## 2. Current State & Next Steps
-**Live / pending:** fix pass pushed to GitHub `main` (`55bbd6f`, `937ca98`). GitHub Actions CI passes on `937ca98`. Whether the Vercel deployments rebuilt from this push, and the GitLab mirror, have not been checked.
+**Live / pending:** GitHub and GitLab `main` carry the fix pass. The Vercel sites do NOT: checked 2026-12-04, both still serve the pre-fix build (see §11). GitHub has no deployment records for the repo, so Vercel is not deploying from git pushes [inferred]; a manual deploy is needed.
 
 **Prioritised queue:**
 1. **[P0]** Rotate Neon DB password and Razorpay key/webhook secret (user) — *done when:* old values are rejected by the providers.
@@ -107,6 +107,7 @@
 - Notebooks 3, 4, 5 report different values for the same quantities (F1 at 0.5: 0.3854 vs 0.285); artifacts come from different runs.
 - ML methodology findings (audit §4) are not fixable without the raw data and a retrain.
 - No real user authentication; only an optional shared API key. The case audit actor is a self-declared `X-Actor` header.
+- Live Vercel backend (`backend-ten-dusky-28.vercel.app`, probed 2026-12-04 with curl): `/readiness` returns 404, `/api/v1/health` returns `status: ready` with `model_loaded: false`, `/analytics/summary` returns the old hard-coded table (4,148 frauds), `/analytics/live?timeframe=forever` returns 200 with scaled numbers. This is the pre-fix code, and with no model loaded its `/predict` serves the old hard-coded scores. Live frontend (`frontend-sigma-vert-50.vercel.app`) responds with `Age` of about 21 days, also pre-fix.
 - Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but never run against a database). The Docker images build in GitLab CI (T9) but the containers were not run.
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser. This includes the reload/retry buttons after the data-loading restructure of 2026-12-04.
 - Font rendering after the switch to `@fontsource` was not checked in a browser.
@@ -156,6 +157,7 @@ PISTA/
 - **Then (user request): 47 lint warnings fixed.** All were unused code: 41 unused imports removed across `frontend/src/app/*/page.tsx` and `lib/store.tsx`; `- PIE_TIER_COLORS` (analytics), `- copiedKey` state (settings), `- activeTab` state and its four hover handlers (home page; the value was never read), unused `model` destructure (result), and the unused text parameter of `api.submitDisputeEvidence` (the call is a simulation and never sent the text). No visible behaviour change intended; not checked in a browser.
 - **Then (user request): pushed to GitLab.** `main` fast-forwarded from `788d408` to `9543855` on `gitlab.com/gautamhardik/pista-devsecops-autopilot` (remote `gitlab` added locally). Pipeline result: see T8.
 - **Then: GitLab secret scan failure diagnosed.** The public report artifact of job 18659762133 lists 2 findings, both rule `gitlab-cicd-job-token` in `frontend/.next/cache/turbopack/.../00000005.sst`: the restored CI build cache, not a tracked file. Fix: `~ .gitlab-ci.yml`, the scan job now runs with `cache: []` and `dependencies: []`, plus `--verbose` so findings print (redacted) in the log.
+- **Then: checked the Vercel deployments.** Neither redeployed; details in §11. No change made to the deployments.
 - **Next:** see §2.
 
 ## 14. Glossary
