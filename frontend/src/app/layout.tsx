@@ -1,51 +1,25 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, JetBrains_Mono, Outfit, Cinzel, Space_Grotesk, Cormorant_Garamond } from "next/font/google";
+// Fonts are bundled from the @fontsource packages (latin subset), so the build
+// does not download anything. The --font-* variables are defined in globals.css.
+import "@fontsource/outfit/latin-600.css";
+import "@fontsource/outfit/latin-700.css";
+import "@fontsource/outfit/latin-800.css";
+import "@fontsource/cinzel/latin-600.css";
+import "@fontsource/cinzel/latin-700.css";
+import "@fontsource/space-grotesk/latin-500.css";
+import "@fontsource/space-grotesk/latin-600.css";
+import "@fontsource/cormorant-garamond/latin-600.css";
+import "@fontsource/cormorant-garamond/latin-700.css";
+import "@fontsource/plus-jakarta-sans/latin-400.css";
+import "@fontsource/plus-jakarta-sans/latin-500.css";
+import "@fontsource/plus-jakarta-sans/latin-600.css";
+import "@fontsource/plus-jakarta-sans/latin-700.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
+import "@fontsource/jetbrains-mono/latin-600.css";
 import "./globals.css";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { DemoBanner } from "@/components/layout/DemoBanner";
 import { AppProvider } from "@/lib/store";
-
-const outfit = Outfit({
-  subsets: ["latin"],
-  variable: "--font-heading",
-  display: "swap",
-  weight: ["600", "700", "800"],
-});
-
-const cinzel = Cinzel({
-  subsets: ["latin"],
-  variable: "--font-cinzel",
-  display: "swap",
-  weight: ["600", "700"],
-});
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-space",
-  display: "swap",
-  weight: ["500", "600"],
-});
-
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
-  variable: "--font-cormorant",
-  display: "swap",
-  weight: ["600", "700"],
-});
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-  weight: ["400", "500", "600", "700"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-  display: "swap",
-  weight: ["500", "600"],
-});
 
 export const metadata: Metadata = {
   title: "PISTA — Transaction Intelligence",
@@ -58,7 +32,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className="dark">
-      <body className={`${outfit.variable} ${cinzel.variable} ${spaceGrotesk.variable} ${cormorant.variable} ${jakarta.variable} ${jetbrainsMono.variable} font-sans antialiased bg-[#07080a] text-white selection:bg-[#C7F36B]/30 selection:text-white`}>
+      <body className={`font-sans antialiased bg-[#07080a] text-white selection:bg-[#C7F36B]/30 selection:text-white`}>
         <AppProvider>
           <DemoBanner />
           <Sidebar />

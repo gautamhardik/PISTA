@@ -107,7 +107,7 @@
 - Not verified: the new GitLab jobs (`gitleaks`, security lint) have not run on a GitLab runner. The GitHub workflow has run and passed (T4).
 - Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but not installed or run locally); Docker images not built after the Dockerfile change (non-root user).
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser. This includes the reload/retry buttons after the data-loading restructure of 2026-12-04.
-- The frontend build downloads Google Fonts at build time (`next/font/google` in `frontend/src/app/layout.tsx`), so CI can fail when that download fails (seen once, T6). Self-hosting the font with `next/font/local` would remove the dependency.
+- Font rendering after the switch to `@fontsource` was not checked in a browser.
 - Frontend ESLint: 0 errors, 47 warnings (unused imports, `react-hooks/exhaustive-deps`).
 - `SUBMISSION.md` video narration and `.gitlab/duo` flow texts still describe an autonomous agent; `scripts/duo_agent_demo.py` is a scripted walkthrough.
 - Frontend home/model pages still show static metric text (PR-AUC 0.5450, ROC-AUC 0.9130, "PostgreSQL 16"); `src/lib/store.tsx` seeds one sample case.
@@ -151,6 +151,7 @@ PISTA/
 - **Then (user approved):** `- scripts/build_brag_video.py`, `- scripts/build_master_audio.py`, `- scripts/build_masterpiece_video.py` (they loaded the removed music track). No tracked file referenced them (`git grep`). `git ls-files | wc -l` = 173.
 - **Then (user request):** `- scripts/finalize_masterpiece.py` (depended on the deleted video scripts and contained a local machine path). No other tracked file referenced it. It remains in git history.
 - **Then (user request): frontend lint errors fixed.** `~ frontend/src/app/{activity,analytics,cases,chargebacks,settings}/page.tsx` (data loading moved into the effect with a `reloadKey` state; buttons and retry bump the key), `~ analyze/page.tsx` (typed Razorpay objects, static import of `presets.json` instead of `require`), `~ result/page.tsx`, `~ lib/api.ts` (`any` replaced with `unknown` or concrete types), `~ components/visuals/{ParticleField,RiskScoreRing}.tsx`. ESLint is now a blocking step in `.github/workflows/ci.yml` and in the `lint:frontend` job of `.gitlab-ci.yml`. Behaviour change: on the analytics page the spinner on a timeframe change is set in the click handler. 47 lint warnings (unused imports, hook dependencies) remain.
+- **Then (user approved): fonts self-hosted.** `~ frontend/src/app/layout.tsx` (the six `next/font/google` families replaced by `@fontsource/*` latin CSS imports), `~ frontend/src/app/globals.css` (`--font-*` variables defined in `:root`), `~ frontend/package.json`, `~ package-lock.json` (+6 `@fontsource` packages, all OFL-licensed fonts). Local `next build` succeeds with 15 woff2 files bundled and no network download; `tsc` clean; lint 0 errors. Fonts were not compared visually in a browser; `next/font` fallback metric adjustment is no longer applied.
 - **Next:** see §2.
 
 ## 14. Glossary

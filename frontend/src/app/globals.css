@@ -3,6 +3,14 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  /* Self-hosted font families (files come from @fontsource, imported in layout.tsx) */
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Outfit";
+  --font-cinzel: "Cinzel";
+  --font-space: "Space Grotesk";
+  --font-cormorant: "Cormorant Garamond";
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
   /* Ultra-Premium Obsidian Foundation */
   --bg-primary: #07080a;
   --bg-secondary: rgba(14, 17, 23, 0.75);
