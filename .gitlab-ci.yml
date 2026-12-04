@@ -102,8 +102,13 @@ secure:secret_detection:
   image:
     name: zricethezav/gitleaks:latest
     entrypoint: [""]
+  # Scan only what is in the repository: no restored caches and no artifacts from
+  # earlier jobs. (A restored Next.js build cache contains the previous job's
+  # short-lived CI token, which the scanner correctly flags.)
+  cache: []
+  dependencies: []
   script:
-    - gitleaks detect --source . --no-git --redact --report-path gitleaks-report.json
+    - gitleaks detect --source . --no-git --redact --verbose --report-path gitleaks-report.json
   artifacts:
     when: always
     paths:
