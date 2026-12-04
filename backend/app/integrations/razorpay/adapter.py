@@ -45,7 +45,7 @@ class RazorpayTransactionAdapter:
     matching the training protocol).
     """
 
-    # 1 USD ≈ 83.0 INR (Fixed unit-compatibility baseline)
+    # Fixed conversion used only to express the amount in the unit the model was trained on (USD).
     INR_TO_USD_RATE = 1.0 / 83.0
 
     @classmethod
@@ -53,48 +53,64 @@ class RazorpayTransactionAdapter:
         cls,
         amount_paise: int,
         payment_data: Optional[Dict[str, Any]] = None,
-        customer_data: Optional[Dict[str, Any]] = None
+        customer_data: Optional[Dict[str, Any]] = None,
+        allow_client_overrides: bool = False
     ) -> TransactionInput:
+        """
+        Gateway data (`payment_data`, fetched server-side from Razorpay) is authoritative.
+
+        `customer_data` comes from the checkout client and is untrusted. By default it can
+        only supply context the gateway does not have (billing region codes, device type,
+        an email when the payment has none). It can never set the amount, the card
+        identifier, card network/type or raw model features, because that would let the
+        payer choose their own fraud score.
+
+        `allow_client_overrides=True` restores the demo behaviour where presets from the
+        client replace gateway values. Callers must label the result as a demo.
+        """
         payment_data = payment_data or {}
         customer_data = customer_data or {}
+        overrides = customer_data if allow_client_overrides else {}
 
-        # 1. Convert amount: Use explicit customer/preset amount if present, else convert paise -> INR -> USD
+        # 1. Amount: paise -> INR -> USD
         amount_inr = amount_paise / 100.0
-        if customer_data.get("TransactionAmt"):
-            amount_usd = float(customer_data["TransactionAmt"])
+        if overrides.get("TransactionAmt"):
+            amount_usd = float(overrides["TransactionAmt"])
         else:
-            amount_usd = round(amount_inr * cls.INR_TO_USD_RATE, 2)
-            if amount_usd < 1.0:
-                amount_usd = 1.0
+            amount_usd = max(round(amount_inr * cls.INR_TO_USD_RATE, 2), 0.01)
 
         # 2. Product type proxy mapping
-        product_cd = customer_data.get("ProductCD") or ("C" if payment_data.get("method") == "card" else "W")
+        product_cd = overrides.get("ProductCD") or ("C" if payment_data.get("method") == "card" else "W")
 
-        # 3. Card entity extraction
+        # 3. Card attributes from the gateway; missing stays missing
         card_obj = payment_data.get("card") or {}
-        card4 = (customer_data.get("card4") or card_obj.get("network") or "visa").lower()
-        card6 = (customer_data.get("card6") or card_obj.get("type") or "credit").lower()
+        card4 = overrides.get("card4") or card_obj.get("network")
+        card6 = overrides.get("card6") or card_obj.get("type")
+        card4 = card4.lower() if isinstance(card4, str) else None
+        card6 = card6.lower() if isinstance(card6, str) else None
 
-        # 4. Email parsing
-        email = customer_data.get("email") or payment_data.get("email") or "customer@gmail.com"
-        email_domain = customer_data.get("P_emaildomain") or (email.split("@")[-1] if "@" in email else "gmail.com")
+        # 4. Email: gateway value first, client value only as a fallback
+        email = payment_data.get("email") or customer_data.get("email")
+        email_domain = overrides.get("P_emaildomain") or (
+            email.split("@")[-1].lower() if isinstance(email, str) and "@" in email else None
+        )
 
-        # 5. Derived Card ID: Preset ID takes priority over test gateway placeholder
+        # 5. Card identifier proxy derived from the gateway's last4; missing otherwise
         last4 = card_obj.get("last4")
-        if customer_data.get("card1"):
-            card1_id = int(customer_data.get("card1"))
-        elif last4 and last4.isdigit():
+        if overrides.get("card1"):
+            card1_id = int(overrides["card1"])
+        elif isinstance(last4, str) and last4.isdigit():
             card1_id = int(last4) * 10
         else:
-            card1_id = 13926
+            card1_id = None
 
-        # 6. Additional Features from preset
-        additional_features = customer_data.get("additional_features", {})
+        # 6. Raw model features are accepted only in demo override mode
+        additional_features = overrides.get("additional_features") or {}
 
         logger.info(
-            f"Adapted Razorpay Payment -> INR: ₹{amount_inr:.2f} -> USD: ${amount_usd:.2f} | "
-            f"Network: {card4} | Type: {card6} | Domain: {email_domain} | Card1: {card1_id} | "
-            f"AdditionalFeatures: {len(additional_features)}"
+            f"Adapted Razorpay payment: INR {amount_inr:.2f} -> USD {amount_usd:.2f} | "
+            f"network={card4} type={card6} domain={email_domain} card1={card1_id} | "
+            f"client_overrides={'ON' if allow_client_overrides else 'off'}"
         )
 
         return TransactionInput(
@@ -103,13 +119,25 @@ class RazorpayTransactionAdapter:
             card1=card1_id,
             card4=card4,
             card6=card6,
-            addr1=customer_data.get("addr1", 315.0),
-            addr2=customer_data.get("addr2", 87.0),
+            addr1=_as_float(customer_data.get("addr1")),
+            addr2=_as_float(customer_data.get("addr2")),
             P_emaildomain=email_domain,
-            R_emaildomain=customer_data.get("R_emaildomain", email_domain),
-            DeviceType=customer_data.get("device_type", "desktop"),
-            DeviceInfo=payment_data.get("user_agent", "Mozilla/5.0"),
+            R_emaildomain=overrides.get("R_emaildomain"),
+            DeviceType=_as_device(customer_data.get("device_type")),
+            DeviceInfo=payment_data.get("user_agent"),
             additional_features=additional_features
         )
+
+
+def _as_float(value: Any) -> Optional[float]:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_device(value: Any) -> Optional[str]:
+    return value if value in ("desktop", "mobile") else None
+
 
 razorpay_adapter = RazorpayTransactionAdapter()

@@ -1,5 +1,5 @@
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from app.models.db_models import TransactionRecord, PaymentRecord, RiskAssessmentRecord, CaseRecord, WebhookEventRecord
 
@@ -71,9 +71,14 @@ class CaseRepository:
             record.resolution = resolution
         if note:
             record.investigator_note = note
-        if new_status in ["resolved", "blocked"]:
-            record.resolved_at = datetime.utcnow()
-        record.updated_at = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        if new_status == "resolved":
+            if record.resolved_at is None:
+                record.resolved_at = now
+        else:
+            # Blocked or re-opened cases are not resolved.
+            record.resolved_at = None
+        record.updated_at = now
         return record
 
 class CaseAuditRepository:
@@ -90,7 +95,7 @@ class CaseAuditRepository:
             actor=actor,
             reason=reason,
             note=note,
-            created_at=datetime.utcnow()
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None)
         )
         self.session.add(audit)
         return audit

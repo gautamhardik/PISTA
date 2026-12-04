@@ -4,18 +4,10 @@ import Link from "next/link";
 import { LivingSignalNetwork } from "@/components/visuals/LivingSignalNetwork";
 import { PistaLogo, PistaMonolithEmblem } from "@/components/ui/PistaLogo";
 import { ArrowRight, Sparkles, Shield, Cpu, Activity, BarChart3, Zap, Terminal, Layers, ArrowUpRight, Play } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
 export default function HomePage() {
-  const [pulseCount, setPulseCount] = useState(118534);
   const [activeTab, setActiveTab] = useState<number>(0);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setPulseCount((prev) => prev + Math.floor(Math.random() * 3) + 1);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#07080a] text-white">
@@ -52,7 +44,7 @@ export default function HomePage() {
         <div className="flex items-center gap-3 mb-8 cursor-default group">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#3395ff]/10 border border-[#3395ff]/25 text-[#3395ff] text-[11px] font-mono font-semibold backdrop-blur-md transition-all duration-300 group-hover:bg-[#3395ff]/20 group-hover:border-[#3395ff]/50 group-hover:shadow-[0_0_16px_rgba(51,149,255,0.3)]">
             <span className="inline-block w-2 h-2 rounded-full bg-[#3395ff] animate-ping" />
-            <span>Telemetry Active: {pulseCount.toLocaleString()} events</span>
+            <span>Fraud risk scoring demo</span>
           </div>
           <span className="text-[10px] font-mono text-zinc-500 group-hover:text-zinc-300 uppercase tracking-widest transition-colors">
             • IEEE-CIS Calibrated

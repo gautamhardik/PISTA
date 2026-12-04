@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { api, type DisputeCase } from "@/lib/api";
+import { api, errorMessage, type DisputeCase } from "@/lib/api";
+import { NoticeBanner, BackendError } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
   FileCheck2,
@@ -25,10 +26,13 @@ export default function ChargebackResponderPage() {
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const loadDisputes = async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await api.disputes();
       setDisputes(data);
       if (data.length > 0 && !selectedCase) {
@@ -36,6 +40,7 @@ export default function ChargebackResponderPage() {
       }
     } catch (e) {
       console.error("Failed to load disputes:", e);
+      setError(errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -46,39 +51,40 @@ export default function ChargebackResponderPage() {
   }, []);
 
   const generateRepresentationLetter = (c: DisputeCase) => {
+    const TBA = "[evidence to be attached]";
+    const signals = c.shap_top_signals && c.shap_top_signals.length > 0
+      ? c.shap_top_signals
+          .map((s, i) => `  [Signal ${i + 1}] ${s.feature} | Impact: ${s.impact}\n    -> Recorded note: ${s.desc}`)
+          .join("\n")
+      : `  ${TBA}`;
     return `===================================================================
-OFFICIAL CHARGEBACK REPRESENTATION & EVIDENCE DOSSIER
+CHARGEBACK REPRESENTATION DRAFT (SAMPLE DATA, NOT A LIVE DISPUTE)
 Case ID: ${c.id} | Network Reference: ${c.dispute_code}
-Merchant: PISTA Certified Gateway Partner
-Gateway Provider: Razorpay Standard Checkout (BFSI Defense Layer)
 Generated on: ${new Date().toISOString()}
 ===================================================================
 
-1. EXECUTIVE SUMMARY & REBUTTAL STATEMENT
-This transaction (${c.tx_id}) for ${c.currency} ${c.amount.toLocaleString()} was fully authenticated, completed with hardware device binding, and cryptographically verified at the payment gateway level. PISTA AI Risk Manager calibrated risk score was ${(c.pista_risk_score * 100).toFixed(1)}% (Categorized as HIGH CONFIDENCE LEGITIMATE / LOW RISK).
+1. SUMMARY
+Transaction ${c.tx_id} for ${c.currency} ${c.amount.toLocaleString()} is disputed with reason: ${c.dispute_reason}.
+Model risk score recorded for this transaction: ${(c.pista_risk_score * 100).toFixed(1)}%. A low score is a model estimate, not proof of cardholder authorisation.
 
-2. PAYMENT GATEWAY CRYPTOGRAPHIC INTEGRITY PROOF
-- Razorpay Payment ID: ${c.razorpay_payment_id}
-- Razorpay Order ID:   ${c.razorpay_order_id}
-- Signature Validation: raw-byte HMAC-SHA256 VERIFIED
-- Gateway Protocol:    3D Secure 2.0 / Verified by Visa / RuPay Secure
+2. PAYMENT GATEWAY RECORD
+- Razorpay Payment ID: ${c.razorpay_payment_id || TBA}
+- Razorpay Order ID:   ${c.razorpay_order_id || TBA}
+- Signature check:     ${c.hmac_verified ? "recorded as verified in the dispute record" : "not recorded as verified"}
+- 3-D Secure / device binding / authentication result: ${TBA}
 
-3. SHAP EXPLAINABILITY ATTRIBUTION (AI TELEMETRY)
-${c.shap_top_signals
-  .map(
-    (s, i) =>
-      `  [Signal ${i + 1}] ${s.feature} | Impact: ${s.impact}\n    -> Forensic Fact: ${s.desc}`
-  )
-  .join("\n")}
+3. MODEL ATTRIBUTION SIGNALS (from the dispute record)
+${signals}
 
-4. CARDHOLDER & NETWORK VERIFICATION
-- Card Number:    ${c.card_brand} ending in ${c.card_last4}
+4. CARDHOLDER DETAILS (from the dispute record)
+- Card:           ${c.card_brand} ending in ${c.card_last4}
 - Cardholder:     ${c.cardholder_email}
-- Telemetry IP:   ${c.ip_address} (${c.billing_city})
-- Fraud Model:    PISTA LightGBM Risk Engine (Isotonic Calibrated)
+- IP address:     ${c.ip_address} (${c.billing_city})
+- Delivery / usage proof, prior undisputed transactions, customer communication: ${TBA}
 
-CONCLUSION:
-Based on cryptographic gateway verification and non-repudiable biometric/device telemetry, the merchant requests immediate dismissal of the dispute and full reversal of the chargeback fee.
+REQUEST:
+The merchant requests review of the dispute on the basis of the evidence listed above.
+Items marked ${TBA} must be attached before any real submission.
 ===================================================================`;
   };
 
@@ -105,6 +111,7 @@ Based on cryptographic gateway verification and non-repudiable biometric/device 
     if (!selectedCase) return;
     setSubmitting(true);
     setSubmittedSuccess(false);
+    setSubmitError(null);
 
     try {
       const letter = generateRepresentationLetter(selectedCase);
@@ -119,6 +126,7 @@ Based on cryptographic gateway verification and non-repudiable biometric/device 
       setTimeout(() => setSubmittedSuccess(false), 4000);
     } catch (e) {
       console.error("Dispute evidence submission failed:", e);
+      setSubmitError(errorMessage(e));
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +146,6 @@ Based on cryptographic gateway verification and non-repudiable biometric/device 
               <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#C7F36B]/15 text-[#C7F36B] border border-[#C7F36B]/30 font-bold uppercase tracking-wider">
                 Defense Layer
               </span>
-              <span className="text-xs font-mono text-zinc-500">• 84% Dispute Win Rate</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white font-display">
               Chargeback Evidence Auto-Responder
@@ -161,11 +168,16 @@ Based on cryptographic gateway verification and non-repudiable biometric/device 
           </div>
         </div>
 
+        <NoticeBanner>Sample data: dispute management is not connected to a backend</NoticeBanner>
+        {submitError && <BackendError title="Submission failed" reason={submitError} />}
+
         {loading ? (
           <div className="card-surface p-12 text-center text-xs font-mono text-zinc-400">
             <RefreshCw className="w-5 h-5 text-[#3395ff] animate-spin mx-auto mb-3" />
             Hydrating active dispute dossiers from Gateway webhook registry…
           </div>
+        ) : error ? (
+          <BackendError reason={error} onRetry={loadDisputes} />
         ) : !selectedCase ? (
           <div className="card-surface p-12 text-center text-xs font-mono text-zinc-400">
             No active disputes found in queue.
@@ -280,7 +292,7 @@ Based on cryptographic gateway verification and non-repudiable biometric/device 
                 {submittedSuccess && (
                   <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-mono flex items-center gap-2 shadow-[0_0_15px_rgba(16,185,129,0.2)]">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                    <span>Evidence dossier officially dispatched to Visa Resolve / Razorpay Dispute Webhook!</span>
+                    <span>Simulated only: nothing was sent to any gateway or network.</span>
                   </div>
                 )}
 
@@ -365,7 +377,7 @@ Based on cryptographic gateway verification and non-repudiable biometric/device 
                     ) : (
                       <>
                         <Send className="w-3.5 h-3.5 text-[#3395ff]" />
-                        <span>1-Click Submit to Gateway</span>
+                        <span>Simulate Submit (no gateway)</span>
                       </>
                     )}
                   </button>

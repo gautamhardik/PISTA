@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type ActivityItem } from "@/lib/api";
+import { api, errorMessage, type ActivityItem } from "@/lib/api";
 import { formatLatency, timeAgo } from "@/lib/utils";
-import { RiskBadge, ActionBadge, PageHeader, EmptyState } from "@/components/ui/primitives";
+import { RiskBadge, ActionBadge, PageHeader, EmptyState, BackendError } from "@/components/ui/primitives";
 import { Activity as ActivityIcon, Radio, RefreshCw } from "lucide-react";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import { cn } from "@/lib/utils";
@@ -11,14 +11,18 @@ import { cn } from "@/lib/utils";
 export default function ActivityPage() {
   const [activityLog, setActivityLog] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   async function loadActivity() {
     setLoading(true);
+    setError(null);
     try {
       const data = await api.activity();
       setActivityLog(data);
     } catch (err) {
-      console.error("Failed to load activity from PostgreSQL:", err);
+      console.error("Failed to load activity:", err);
+      setActivityLog([]);
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -70,6 +74,8 @@ export default function ActivityPage() {
             <RefreshCw className="w-5 h-5 text-[#3395ff] animate-spin mx-auto mb-3" />
             Hydrating stream events from PostgreSQL 16…
           </div>
+        ) : error ? (
+          <BackendError reason={error} onRetry={loadActivity} />
         ) : activityLog.length === 0 ? (
           <EmptyState
             title="No activity recorded"
@@ -108,7 +114,7 @@ export default function ActivityPage() {
                       item.risk.risk_level === "HIGH" ? "text-orange-400 drop-shadow-[0_0_8px_rgba(249,115,22,0.4)]" :
                       item.risk.risk_level === "MEDIUM" ? "text-amber-400 drop-shadow-[0_0_8px_rgba(245,158,11,0.4)]" : "text-emerald-400 drop-shadow-[0_0_8px_rgba(16,185,129,0.4)]"
                     )}>
-                      {item.risk.risk_score.toFixed(1)}
+                      {Number(item.risk.risk_score).toFixed(1)}
                     </p>
                     <p className="text-[11px] text-zinc-400">Risk Score</p>
                   </div>

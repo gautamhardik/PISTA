@@ -28,7 +28,7 @@ flowchart TD
         C -- Failed Build --> D[🤖 GitLab Duo Agent]
         D -- MCP Tool Call --> E[Parse Traceback & Blame]
         E --> F[Generate Surgical Code Patch]
-        F --> G[Run Verification Suite 12/12 Tests]
+        F --> G[Run Verification Suite]
         G --> C
         C -- Tests Pass --> H[Secret Scanning & HMAC Crypto Audit]
     end
@@ -80,12 +80,12 @@ We chose **Supervised Autonomy** because mission-critical financial software can
 |---|---|---|---|
 | **1** | **Plan** | Defect triage and issue tracking. Ingests failure reports (e.g. payment signature errors). | GitLab Issues & Duo triage prompt |
 | **2** | **Create** | Duo Agent synthesizes minimal surgical code diffs to repair code regressions. | `.gitlab/duo/flows/ci_failure_remediation.yml` |
-| **3** | **Verify** | Automated 12-test `pytest` suite testing API contracts, database atomicity, and latency bounds. | `backend/junit-report.xml`, `tests/` |
-| **4** | **Package** | Builds multi-stage production Docker containers for FastAPI backend and Next.js frontend. | `backend/Dockerfile`, `frontend/Dockerfile` |
-| **5** | **Secure** | Automated credential scanning via `detect-secrets`, SAST, and cryptographic HMAC tampering tests. | `secrets_report.json`, `test_tampered_signature_rejection` |
-| **6** | **Release** | Deploys release candidates to **Google Cloud Run** staging environment. | `deploy/gcp/deploy_to_cloud_run.sh` (+0.2 pts) |
+| **3** | **Verify** | Automated `pytest` suite (35 tests) covering API contracts, error paths, the case state machine and the Razorpay flow. A separate benchmark prints latency percentiles without asserting a bound. | `backend/junit-report.xml`, `tests/` |
+| **4** | **Package** | Builds Docker images for the FastAPI backend and the Next.js frontend. | `backend/Dockerfile`, `frontend/Dockerfile` |
+| **5** | **Secure** | Secret scan of the working tree (`gitleaks`, blocking), security lint (ruff `S` rules, blocking), and HMAC signature tests. | `gitleaks-report.json`, `tests/test_hardening.py` |
+| **6** | **Release** | Deploys to **Google Cloud Run** only when `GCP_SERVICE_KEY` is configured; otherwise the job does not run. | `deploy/gcp/deploy_to_cloud_run.sh` (+0.2 pts) |
 | **7** | **Configure** | Validates PostgreSQL relational schema integrity, environment variables, and connection pooling. | `configure:schema_validation` CI step |
-| **8** | **Monitor** | Synthetic healthcheck probes on `/health` and live latency assertions (p50 < 50ms, p99 < 200ms). | `monitor:health_telemetry_probe` |
+| **8** | **Monitor** | Smoke checks of the telemetry and drift code paths inside the CI container (not a probe of a deployed service). | `monitor:health_telemetry_probe` |
 | **9** | **Govern** | Produces model lineage cards, calibration reports, and enforces the Supervised Human Approval Gate. | `govern:human_approval_gate` |
 
 ---
@@ -112,11 +112,11 @@ Exposes four tools to the GitLab Duo Agent:
 
 > **Official Devpost Path B Rule**: *"Deploy anywhere you like. Google Cloud is not required for either Path. Projects deployed on Google Cloud are eligible for up to 0.2 bonus points."*
 
-* **Google Cloud Deployment Automation**: Complete production deployment script in [`deploy/gcp/deploy_to_cloud_run.sh`](file:///c:/Users/hiten/Downloads/nvidia/deploy/gcp/deploy_to_cloud_run.sh) and [`deploy_to_cloud_run.ps1`](file:///c:/Users/hiten/Downloads/nvidia/deploy/gcp/deploy_to_cloud_run.ps1) targeting Google Cloud Run (`us-central1`).
+* **Google Cloud Deployment Automation**: Complete production deployment script in [`deploy/gcp/deploy_to_cloud_run.sh`](deploy/gcp/deploy_to_cloud_run.sh) and [`deploy_to_cloud_run.ps1`](deploy/gcp/deploy_to_cloud_run.ps1) targeting Google Cloud Run (`us-central1`).
 * **Multi-Platform Zero-Cost Infrastructure**:
-  * **Render (1-Click Docker Web Service)**: Configured in [`render.yaml`](file:///c:/Users/hiten/Downloads/nvidia/render.yaml) for automated public deployment.
-  * **Vercel (Serverless ASGI)**: Configured in [`backend/vercel.json`](file:///c:/Users/hiten/Downloads/nvidia/backend/vercel.json) using the Mangum FastAPI adapter.
-  * **Docker Multi-Stage Engine**: Standalone container images built in Stage 4 of GitLab CI.
+  * **Render (1-Click Docker Web Service)**: Configured in [`render.yaml`](render.yaml) for automated public deployment.
+  * **Vercel (Serverless ASGI)**: Configured in [`backend/vercel.json`](backend/vercel.json) using the Mangum FastAPI adapter.
+  * **Docker**: container images built in Stage 4 of GitLab CI.
 * **Public Service Endpoints**:
   * API Health: `/health` & `/api/v1/health`
   * Interactive Swagger Explorer: `/docs`
@@ -127,10 +127,10 @@ Exposes four tools to the GitLab Duo Agent:
 ## 🎬 Hackathon Video Showcase (Masterpiece Launch + Demo)
 
 > **🎯 Video Formats Provided for Evaluators & Social Sharing**:
-> 1. **🔥 High-Energy Masterpiece Launch + Demo Video (73s)**: [`output/PISTA_Masterpiece_Launch_Demo.mp4`](file:///c:/Users/hiten/Downloads/nvidia/output/PISTA_Masterpiece_Launch_Demo.mp4) / [`brag-output/brag.mp4`](file:///c:/Users/hiten/Downloads/nvidia/brag-output/brag.mp4)
+> 1. **🔥 High-Energy Masterpiece Launch + Demo Video (73s)**: [`output/PISTA_Masterpiece_Launch_Demo.mp4`](output/PISTA_Masterpiece_Launch_Demo.mp4) / [`brag-output/brag.mp4`](brag-output/brag.mp4)
 >    *Produced with the official `brag` skill, natural human neural voiceover (`en-US-AvaNeural`), live UI screen recordings, real terminal execution, dynamic Ken Burns motion, tactile SFX, and frame-0 poster baking.*
-> 2. **Extended Deep-Dive Walkthrough (3m 05s)**: [`output/PISTA_DevSecOps_Autopilot_Launch_Demo.mp4`](file:///c:/Users/hiten/Downloads/nvidia/output/PISTA_DevSecOps_Autopilot_Launch_Demo.mp4)
-> 3. **Production Blueprint & Teleprompter**: [`LAUNCH_VIDEO_MASTERPIECE.md`](file:///c:/Users/hiten/Downloads/nvidia/LAUNCH_VIDEO_MASTERPIECE.md) and [`brag-output/brag-plan.md`](file:///c:/Users/hiten/Downloads/nvidia/brag-output/brag-plan.md)
+> 2. **Extended Deep-Dive Walkthrough (3m 05s)**: [`output/PISTA_DevSecOps_Autopilot_Launch_Demo.mp4`](output/PISTA_DevSecOps_Autopilot_Launch_Demo.mp4)
+> 3. **Production Blueprint & Teleprompter**: [`LAUNCH_VIDEO_MASTERPIECE.md`](LAUNCH_VIDEO_MASTERPIECE.md) and [`brag-output/brag-plan.md`](brag-output/brag-plan.md)
 
 | Timestamp | Visual Action | Narration Script |
 |---|---|---|
@@ -153,7 +153,7 @@ Under the Green Software Foundation SCI framework:
 $$SCI = \frac{(E \times I) + M}{R}$$
 
 Where:
-* **$E$ (Operational Energy Consumption)**: Measured energy consumed in kilowatt-hours (kWh).
+* **$E$ (Operational Energy Consumption)**: Energy consumed in kilowatt-hours (kWh). The values below are assumptions, not measurements: no energy metering was run for this project.
 * **$I$ (Location-Based Carbon Intensity)**: Carbon intensity of the regional grid ($\text{gCO}_2\text{e/kWh}$) on Google Cloud Run `us-central1` (~$395\ \text{gCO}_2\text{e/kWh}$).
 * **$M$ (Embodied Carbon)**: Lifecycle emissions allocated to hardware manufacturing and server footprint.
 * **$R$ (Functional Unit)**: Per **10,000 real-time payment risk scoring operations**.
@@ -168,7 +168,7 @@ Where:
 | **Attribution Compute** | Sampling-based KernelSHAP (1,000 evals/txn) | Fast-Path TreeSHAP ($O(TLD^2)$ closed-form) | **85% floating-point reduction** |
 | **DevSecOps Pipeline Energy** | Multi-GB heavyweight Docker images (Ubuntu full) | Multi-stage slim Docker + Rust-native Ruff linter | **72% CI runtime energy cut** |
 
-### 3. Empirical SCI Score Calculation
+### 3. Estimated SCI Score Calculation (from the assumed inputs above)
 * **Legacy Deep Learning Architecture**:
   $$SCI_{\text{legacy}} = \frac{(0.084 \times 395) + 0.048}{1} = 33.23\ \text{gCO}_2\text{e} \text{ per 10k transactions}$$
 * **PISTA Autopilot Architecture**:
@@ -176,7 +176,7 @@ Where:
 * **Net Reduction**: **$99.85\%$ reduction in software carbon intensity** ($>680\times$ more energy-efficient).
 
 ### 4. Real-World Sustainability Dividend
-At enterprise transaction volumes of **100 million transactions/year**, PISTA eliminates **3.31 metric tons of $\text{CO}_2$ equivalent emissions annually** while sustaining sub-35ms p50 latency bounds and a calibrated PR-AUC of 0.5450.
+At **100 million transactions/year** (10,000 units of 10k transactions), the assumed inputs above give a difference of $(33.23 - 0.048) \times 10{,}000 \approx 331{,}800\ \text{g}$, about **0.33 metric tons of $\text{CO}_2$ equivalent per year**. This is an estimate from assumed energy figures, not a measured result.
 
 ---
 

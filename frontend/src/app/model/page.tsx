@@ -22,7 +22,7 @@ export default function ModelGovernancePage() {
   const [tauReview, setTauReview] = useState<number>(0.25);
   const [tauBlock, setTauBlock] = useState<number>(0.75);
 
-  // Dynamic simulation estimates based on empirical 118,534 validation cohort
+  // Illustrative only: these formulas are invented for the demo and are NOT computed from validation data.
   const approveRate = (Math.max(70.0, Math.min(96.5, 75.0 + (tauReview - 0.05) * 45.0))).toFixed(1);
   const blockRate = (Math.max(1.5, Math.min(8.5, 2.0 + (1.0 - tauBlock) * 12.0))).toFixed(1);
   const reviewRate = Math.max(1.0, (100 - parseFloat(approveRate) - parseFloat(blockRate))).toFixed(1);
@@ -108,7 +108,7 @@ export default function ModelGovernancePage() {
                 </h2>
               </div>
               <p className="text-xs text-zinc-400 font-sans mt-0.5">
-                Simulate real-time operational trade-offs between automated pass-through and manual triage load.
+                Illustrative only, not computed from validation data. The rates below come from simple made-up formulas.
               </p>
             </div>
 

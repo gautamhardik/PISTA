@@ -9,8 +9,8 @@
 stages:
   - plan_and_lint    # Stage 1 & 2: Plan & Create
   - verify           # Stage 3: Verify (Pytest, Latency benchmarks)
-  - secure           # Stage 5: Secure (SAST, Secret Detection, Dependency Audits)
-  - package          # Stage 4: Package (Multi-stage Container Images)
+  - secure           # Stage 5: Secure (security lint, secret detection, signature tests)
+  - package          # Stage 4: Package (container images)
   - configure        # Stage 7: Configure (Env Validation, DB Migration Probes)
   - release_staging  # Stage 6: Release (Google Cloud Staging Deployment)
   - monitor          # Stage 8: Monitor (Health Telemetry, p50/p99 Probes)
@@ -40,7 +40,7 @@ lint:backend:
   image: python:3.11-slim
   script:
     - pip install ruff
-    - ruff check backend/app || true
+    - ruff check backend/app backend/tests
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -51,7 +51,22 @@ lint:frontend:
   script:
     - cd frontend
     - npm ci
-    - npm run lint || true
+    - node node_modules/typescript/bin/tsc --noEmit
+    - npm run build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+# ESLint is reported but does not gate: existing errors are still open. The job shows
+# as a warning in the pipeline instead of hiding the result behind `|| true`.
+lint:frontend_eslint:
+  stage: plan_and_lint
+  image: node:20-alpine
+  script:
+    - cd frontend
+    - npm ci
+    - npm run lint
+  allow_failure: true
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -86,26 +101,35 @@ verify:latency_benchmark:
     - pip install -r backend/requirements.txt
   script:
     - cd backend
-    - python tests/load_test_benchmark.py || true
-  artifacts:
-    paths:
-      - backend/tests/
-    expire_in: 3 days
+    # Informational: prints measured percentiles, asserts no latency bound.
+    - python tests/load_test_benchmark.py
+  allow_failure: true
 
 # ------------------------------------------------------------------------------
-# Stage 5: Secure (SAST, Secret Scanning & Cryptographic Invariants)
+# Stage 5: Secure (security lint, secret scanning, signature tests)
 # ------------------------------------------------------------------------------
+# Scans the checked-out tree (not git history) and fails the pipeline on any finding.
+# Note: older commits still contain leaked credentials; scan history once it is rewritten.
 secure:secret_detection:
+  stage: secure
+  image:
+    name: zricethezav/gitleaks:latest
+    entrypoint: [""]
+  script:
+    - gitleaks detect --source . --no-git --redact --report-path gitleaks-report.json
+  artifacts:
+    when: always
+    paths:
+      - gitleaks-report.json
+    expire_in: 7 days
+
+# Static security lint: ruff's flake8-bandit rule set. Fails the pipeline on any finding.
+secure:security_lint:
   stage: secure
   image: python:3.11-slim
   script:
-    - echo "Scanning codebase for hardcoded credentials, JWT secrets, and API tokens..."
-    - pip install detect-secrets
-    - detect-secrets scan --all-files --exclude-files '(\.git|\.next|artifacts/.*\.joblib|output/.*)' > secrets_report.json || true
-  artifacts:
-    paths:
-      - secrets_report.json
-    expire_in: 7 days
+    - pip install ruff
+    - ruff check --select S --ignore S101 backend/app
 
 secure:crypto_hmac_audit:
   stage: secure
@@ -116,7 +140,7 @@ secure:crypto_hmac_audit:
   script:
     - echo "Validating Razorpay Webhook HMAC cryptographic integrity..."
     - cd backend
-    - python -m pytest tests/test_razorpay_integration.py -k "test_payment_signature_verification or test_tampered_signature_rejection" -v
+    - python -m pytest tests/test_razorpay_integration.py tests/test_hardening.py -k "signature or webhook or verify" -v
 
 # ------------------------------------------------------------------------------
 # Stage 4: Package (Docker Container Builds)
@@ -171,21 +195,15 @@ release:staging_deployment:
   before_script:
     - chmod +x deploy/gcp/deploy_to_cloud_run.sh
   script:
-    - echo "Validating Google Cloud Run deployment package for $GCP_PROJECT_ID ($GCP_REGION)..."
-    - if [ -n "$GCP_SERVICE_KEY" ]; then
-        echo "$GCP_SERVICE_KEY" | base64 -d > /tmp/gcp_key.json;
-        gcloud auth activate-service-account --key-file=/tmp/gcp_key.json;
-        ./deploy/gcp/deploy_to_cloud_run.sh "$GCP_PROJECT_ID" "$GCP_REGION";
-      else
-        echo "GCP service key not configured in CI environment variables. Verifying deployment script syntax...";
-        sh -n deploy/gcp/deploy_to_cloud_run.sh;
-        echo "Deployment script syntax and container packaging validated for Google Cloud Run.";
-      fi
+    - echo "$GCP_SERVICE_KEY" | base64 -d > /tmp/gcp_key.json
+    - gcloud auth activate-service-account --key-file=/tmp/gcp_key.json
+    - ./deploy/gcp/deploy_to_cloud_run.sh "$GCP_PROJECT_ID" "$GCP_REGION"
   environment:
     name: staging
-    url: https://pista-backend-staging-run.app
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    # Runs only when a service key is configured. Without one there is no deployment
+    # and the job does not appear, instead of reporting a deploy that did not happen.
+    - if: '$CI_COMMIT_BRANCH == "main" && $GCP_SERVICE_KEY'
 
 # ------------------------------------------------------------------------------
 # Stage 8: Monitor (Health Telemetry, SLA Bounds & Live Probes)
@@ -197,9 +215,9 @@ monitor:health_telemetry_probe:
     - apt-get update && apt-get install -y --no-install-recommends libgomp1 libpq-dev
     - pip install -r backend/requirements.txt
   script:
-    - echo "Executing live telemetry and SLA bounds assertions via Duo MCP..."
+    # Smoke checks of the monitoring code paths in the CI container. This is not a probe
+    # of a deployed service: the CI database is empty, so telemetry reports no data.
     - python .gitlab/duo/mcp/pista_mcp_server.py telemetry
-    - echo "Validating Population Stability Index (PSI) drift engine..."
     - python -c "import sys; sys.path.insert(0, 'backend'); from app.services.drift_service import drift_service; res = drift_service.calculate_psi([12.5, 45.0, 85.0]); print('Drift check:', res['status'])"
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -225,11 +243,10 @@ govern:model_lineage_card:
 govern:human_approval_gate:
   stage: govern
   script:
-    - 'echo "======================================================================"'
-    - 'echo "GitLab Duo Agent - All 8 automated DevSecOps stages executed cleanly."'
-    - 'echo "Awaiting human supervisor sign-off for production promotion..."'
-    - 'echo "======================================================================"'
+    # Manual sign-off. With allow_failure false the pipeline stays "blocked" until a
+    # person runs this job. No production deployment job exists after it yet.
+    - 'echo "Manual sign-off recorded by $GITLAB_USER_LOGIN for $CI_COMMIT_SHORT_SHA."'
   when: manual
-  allow_failure: true
+  allow_failure: false
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'

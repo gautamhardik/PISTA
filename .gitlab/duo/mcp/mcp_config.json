@@ -4,16 +4,14 @@
       "command": "python",
       "args": [".gitlab/duo/mcp/pista_mcp_server.py"],
       "env": {
-        "PYTHONPATH": "backend",
-        "DATABASE_URL": "postgresql://pista_user:pista_secure_password@localhost:5432/pista_db"
+        "PYTHONPATH": "backend"
       },
       "capabilities": {
         "tools": [
           "run_tests",
           "query_telemetry",
           "verify_hmac_crypto",
-          "inspect_model_lineage",
-          "deploy_staging"
+          "inspect_model_lineage"
         ]
       }
     }

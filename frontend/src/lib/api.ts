@@ -1,9 +1,8 @@
 /**
- * Typed API Client for PISTA Platform
- * Supports seamless hybrid mode:
- * 1. Connects to live FastAPI backend when available (Local Docker or Cloud).
- * 2. Provides authentic client-side inference fallback with real TreeSHAP attribution
- *    and local state management when deployed in standalone mode on Vercel.
+ * Typed API Client for PISTA Platform.
+ * Requests go to the FastAPI backend. Failures are thrown as ApiError.
+ * Sample data is served only when NEXT_PUBLIC_DEMO_MODE === "true", and every
+ * such response is marked isDemo: true (arrays carry a non-enumerable isDemo).
  */
 
 export interface TransactionInput {
@@ -63,6 +62,7 @@ export interface PredictionResponse {
     framework: string;
     role: string;
   };
+  isDemo?: boolean;
   // Flat aliases for backwards compatibility
   raw_score?: number;
   calibrated_probability?: number;
@@ -72,6 +72,10 @@ export interface PredictionResponse {
   top_risk_factors?: RiskFactor[];
 }
 
+export interface DemoMarked {
+  isDemo?: boolean;
+}
+
 export interface RazorpayOrderResponse {
   order_id: string;
   currency: string;
@@ -79,6 +83,7 @@ export interface RazorpayOrderResponse {
   amount_paise: number;
   key_id: string;
   risk_status: string;
+  isDemo?: boolean;
 }
 
 export interface DisputeCase {
@@ -161,12 +166,17 @@ export interface AnalyticsSummaryResponse {
     precision_at_threshold: number;
     recall_at_threshold: number;
   };
+  source?: string;
+  note?: string;
+  isDemo?: boolean;
   queues?: Array<{
     risk_band: string;
-    empirical_fraud_rate_pct: number;
     tx_volume: number;
     fraud_count: number;
-    traffic_share_pct: number;
+    fraud_rate?: number; // fraction 0-1
+    action?: string;
+    empirical_fraud_rate_pct?: number;
+    traffic_share_pct?: number;
   }>;
   policy_distribution?: {
     frictionless_approval_rate: number;
@@ -201,10 +211,11 @@ export interface LiveAnalyticsResponse {
   today_blocked?: number;
   total_cases?: number;
   fraud_rate_percentage?: number;
-  avg_risk_score?: number;
-  hourly_distribution?: Array<{ hour: string; volume?: number; count?: number; p95?: number; fraud_count?: number }>;
-  p95_latency_ms?: number;
-  mean_latency_ms?: number;
+  avg_risk_score?: number | null;
+  hourly_distribution?: Array<{ hour: string; volume?: number; count?: number; p95?: number | null; fraud_count?: number }>;
+  p95_latency_ms?: number | null;
+  mean_latency_ms?: number | null;
+  isDemo?: boolean;
 }
 
 export interface ModelMetadataResponse {
@@ -236,6 +247,7 @@ export interface ModelMetadataResponse {
 }
 
 export interface HealthResponse {
+  isDemo?: boolean;
   status: string;
   service: string;
   version: string;
@@ -246,10 +258,48 @@ export interface ReadinessResponse {
   model_loaded: boolean;
   feature_count: number;
   calibrator_loaded: boolean;
-  champion_model: string;
+  champion_model?: string;
+  model_name?: string;
+  isDemo?: boolean;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://backend-ten-dusky-28.vercel.app";
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+const API_KEY = process.env.NEXT_PUBLIC_API_KEY || "";
+
+export const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
+export class ApiError extends Error {
+  status: number | null;
+  constructor(message: string, status: number | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+/** Human-readable reason for display in error states. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    return err.status ? `HTTP ${err.status}: ${err.message}` : err.message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** True when a response object/array was produced from sample data. */
+export function isDemoData(data: unknown): boolean {
+  return !!data && typeof data === "object" && (data as { isDemo?: boolean }).isDemo === true;
+}
+
+function markDemo<T>(data: T): T {
+  if (data && typeof data === "object") {
+    if (Array.isArray(data)) {
+      Object.defineProperty(data, "isDemo", { value: true, enumerable: false });
+    } else {
+      (data as Record<string, unknown>).isDemo = true;
+    }
+  }
+  return data;
+}
 
 // --- Dynamic Fallback Engine ---
 function generateClientPrediction(input: TransactionInput): PredictionResponse {
@@ -598,24 +648,41 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path}`;
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-    
-    const res = await fetch(url, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-    clearTimeout(timeoutId);
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...(API_KEY ? { "X-API-Key": API_KEY } : {}),
+      ...(options?.headers as Record<string, string> | undefined),
+    };
+
+    let res: Response;
+    try {
+      res = await fetch(url, { ...options, signal: controller.signal, headers });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!res.ok) {
-      throw new Error(`API returned HTTP ${res.status}`);
+      let detail = res.statusText || "Request failed";
+      try {
+        const body = await res.json();
+        if (body && typeof body.detail === "string") detail = body.detail;
+        else if (body && typeof body.message === "string") detail = body.message;
+      } catch {
+        /* non-JSON error body */
+      }
+      throw new ApiError(detail, res.status);
     }
-    return await res.json();
+    return (await res.json()) as T;
   } catch (err) {
-    return handleFallback<T>(path, options);
+    if (DEMO_MODE) {
+      return markDemo(handleFallback<T>(path, options));
+    }
+    if (err instanceof ApiError) throw err;
+    const reason = err instanceof Error && err.name === "AbortError"
+      ? "request timed out"
+      : err instanceof Error ? err.message : "network error";
+    throw new ApiError(`Backend unreachable at ${API_BASE} (${reason})`, null);
   }
 }
 
@@ -635,7 +702,7 @@ function handleFallback<T>(path: string, options?: RequestInit): T {
       currency: "INR",
       amount: amt,
       amount_paise: amt * 100,
-      key_id: "rzp_test_TShUcPwAvvFwoz",
+      key_id: "",
       risk_status: "ORDER_CREATED"
     } as unknown as T;
   }
@@ -697,7 +764,7 @@ function handleFallback<T>(path: string, options?: RequestInit): T {
   }
 
   if (path.includes("/cases/") && path.includes("/status")) {
-    return { status: "success", case_id: "CASE-CURRENT", new_status: "UPDATED" } as unknown as T;
+    return { status: "simulated", case_id: "CASE-CURRENT", new_status: "UPDATED" } as unknown as T;
   }
 
   // 4b. Disputes Route
@@ -774,7 +841,7 @@ function handleFallback<T>(path: string, options?: RequestInit): T {
   }
 
   if (path.includes("/disputes/") && path.includes("/submit")) {
-    return { status: "success", dispute_id: "DSP-UPDATED", status_code: "EVIDENCE_SUBMITTED" } as unknown as T;
+    return { status: "simulated", dispute_id: "DSP-UPDATED", status_code: "EVIDENCE_SUBMITTED" } as unknown as T;
   }
 
   // 5. Activity Route
@@ -980,11 +1047,19 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  createRazorpayOrder: (amountInr: number) =>
-    request<RazorpayOrderResponse>("/api/v1/payments/razorpay/order", {
+  createRazorpayOrder: async (amountInr: number): Promise<RazorpayOrderResponse> => {
+    const order = await request<RazorpayOrderResponse>("/api/v1/payments/razorpay/order", {
       method: "POST",
       body: JSON.stringify({ amount_inr: amountInr }),
-    }),
+    });
+    const keyId = order.key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "";
+    if (!keyId) {
+      throw new ApiError(
+        "Razorpay key id is not configured: the backend order response has no key_id and NEXT_PUBLIC_RAZORPAY_KEY_ID is unset."
+      );
+    }
+    return { ...order, key_id: keyId };
+  },
 
   verifyRazorpayPayment: (params: {
     razorpay_order_id: string;
@@ -1020,18 +1095,17 @@ export const api = {
       }),
     }),
 
-  disputes: () => request<DisputeCase[]>("/api/v1/disputes"),
-  submitDisputeEvidence: (disputeId: string, representationText: string) =>
-    request<{ status: string; dispute_id: string; status_code: string }>(`/api/v1/disputes/${disputeId}/submit`, {
-      method: "POST",
-      body: JSON.stringify({ representation_text: representationText }),
-    }),
+  // The backend has no /disputes endpoint: these are always sample data, marked isDemo.
+  disputes: async (): Promise<DisputeCase[]> =>
+    markDemo(handleFallback<DisputeCase[]>("/api/v1/disputes")),
+  submitDisputeEvidence: async (disputeId: string, _representationText: string) =>
+    markDemo({ status: "simulated", dispute_id: disputeId, status_code: "EVIDENCE_SUBMITTED" }),
 
   activity: () => request<ActivityItem[]>("/api/v1/activity"),
 
   model: () => request<ModelMetadataResponse>("/api/v1/model"),
   analytics: () => request<AnalyticsSummaryResponse>("/api/v1/analytics/summary"),
-  liveAnalytics: (timeframe: string = "today") => request<LiveAnalyticsResponse & { p95_latency_ms: number; mean_latency_ms: number }>(`/api/v1/analytics/live?timeframe=${timeframe}`),
+  liveAnalytics: (timeframe: string = "today") => request<LiveAnalyticsResponse>(`/api/v1/analytics/live?timeframe=${timeframe}`),
   health: () => request<HealthResponse>("/health"),
   readiness: () => request<ReadinessResponse>("/api/v1/health"),
 };

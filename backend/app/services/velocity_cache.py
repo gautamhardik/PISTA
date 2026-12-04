@@ -1,25 +1,25 @@
+import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from typing import Dict, Optional
 
 class SlidingWindowVelocityCache:
     """
-    Sliding-Window Entity Velocity Cache.
-    Tracks real-time burst velocity (10-minute window) and 1-hour spending sums
-    across composite cardholder keys (card1 + addr1) in sub-milliseconds.
+    In-process sliding-window counters per card1 + addr1 key: transactions in the last
+    10 minutes, spend in the last hour, and a z-score against the key's recent amounts.
+
+    Limits: state lives in this process only (lost on restart, not shared between
+    workers) and is bounded to MAX_KEYS keys and HISTORY_LEN amounts per key.
     """
+    MAX_KEYS = 50_000
+    HISTORY_LEN = 200
+
     def __init__(self, window_10m_sec: int = 600, window_1h_sec: int = 3600):
         self.window_10m_sec = window_10m_sec
         self.window_1h_sec = window_1h_sec
-        # Map: entity_key -> deque of (timestamp, amount)
-        self._cache: Dict[str, deque] = defaultdict(deque)
-        # Entity spending statistics: key -> list of historical amounts
-        self._entity_history: Dict[str, list] = defaultdict(list)
-
-    def _clean_old_entries(self, queue: deque, current_time: float):
-        cutoff = current_time - self.window_1h_sec
-        while queue and queue[0][0] < cutoff:
-            queue.popleft()
+        # entity_key -> (deque of (timestamp, amount) in the last hour, deque of recent amounts)
+        self._entries: "OrderedDict[str, tuple[deque, deque]]" = OrderedDict()
+        self._lock = threading.Lock()
 
     def record_and_get_velocity(
         self,
@@ -28,37 +28,41 @@ class SlidingWindowVelocityCache:
         amount: float,
         timestamp: Optional[float] = None
     ) -> Dict[str, float]:
-        """
-        Records a transaction and returns real-time sliding-window velocity metrics.
-        """
+        """Records a transaction and returns the sliding-window metrics for its key."""
         now = timestamp or time.time()
-        card_key = str(card1 or "anon_card")
-        composite_key = f"{card_key}_{addr1 or 'anon_addr'}"
+        card_key = str(card1 if card1 is not None else "anon_card")
+        composite_key = f"{card_key}_{addr1 if addr1 is not None else 'anon_addr'}"
 
-        queue = self._cache[composite_key]
-        self._clean_old_entries(queue, now)
+        with self._lock:
+            entry = self._entries.get(composite_key)
+            if entry is None:
+                entry = (deque(), deque(maxlen=self.HISTORY_LEN))
+                self._entries[composite_key] = entry
+                if len(self._entries) > self.MAX_KEYS:
+                    self._entries.popitem(last=False)  # evict the least recently used key
+            else:
+                self._entries.move_to_end(composite_key)
+            queue, history = entry
 
-        # Append current transaction
-        queue.append((now, amount))
-        self._entity_history[composite_key].append(amount)
+            cutoff = now - self.window_1h_sec
+            while queue and queue[0][0] < cutoff:
+                queue.popleft()
 
-        # 10-Minute Velocity Burst Count
-        cutoff_10m = now - self.window_10m_sec
-        burst_10m_count = sum(1 for ts, _ in queue if ts >= cutoff_10m)
+            queue.append((now, amount))
+            history.append(amount)
 
-        # 1-Hour Cumulative Spending Sum
-        sum_1h = sum(amt for _, amt in queue)
+            cutoff_10m = now - self.window_10m_sec
+            burst_10m_count = sum(1 for ts, _ in queue if ts >= cutoff_10m)
+            sum_1h = sum(amt for _, amt in queue)
 
-        # Historical spending deviation z-score
-        history = self._entity_history[composite_key]
-        if len(history) > 1:
-            mean_amt = sum(history) / len(history)
-            variance = sum((x - mean_amt) ** 2 for x in history) / len(history)
-            std_amt = variance ** 0.5 or 1.0
-            z_score = (amount - mean_amt) / std_amt
-        else:
-            mean_amt = amount
-            z_score = 0.0
+            if len(history) > 1:
+                mean_amt = sum(history) / len(history)
+                variance = sum((x - mean_amt) ** 2 for x in history) / len(history)
+                std_amt = variance ** 0.5 or 1.0
+                z_score = (amount - mean_amt) / std_amt
+            else:
+                mean_amt = amount
+                z_score = 0.0
 
         return {
             "card_addr_10m_burst_count": float(burst_10m_count),
@@ -69,7 +73,7 @@ class SlidingWindowVelocityCache:
         }
 
     def clear(self):
-        self._cache.clear()
-        self._entity_history.clear()
+        with self._lock:
+            self._entries.clear()
 
 velocity_cache = SlidingWindowVelocityCache()

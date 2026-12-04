@@ -1,12 +1,18 @@
+import math
 import os
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 import pandas as pd
 
+from app.core.config import settings
 from app.core.database import get_session
+from app.core.logging import logger
 from app.db.repositories import CaseRepository, RiskAssessmentRepository
+from app.models.db_models import CaseRecord, RiskAssessmentRecord
 
 router = APIRouter()
 
@@ -15,125 +21,152 @@ class CaseStatusUpdate(BaseModel):
     resolution: Optional[str] = None # "confirmed_legitimate", "confirmed_fraud", "false_positive", "customer_verified"
     investigator_note: Optional[str] = None
 
-# Explicit State Transition Graph (Flexible Investigator Operations)
+# Case state machine. A status change must follow one of these edges.
+#   open     -> review | blocked | resolved
+#   review   -> blocked | resolved
+#   blocked  -> review (re-open) | resolved (e.g. false positive)
+#   resolved -> review (re-open only)
+# A PATCH that keeps the current status is accepted only as a note/resolution update.
 VALID_TRANSITIONS = {
-    "open": ["review", "resolved", "blocked"],
-    "review": ["resolved", "blocked", "review"],
-    "blocked": ["review", "resolved", "blocked"], # Allows resolving as false positive or re-opening
-    "resolved": ["review", "blocked", "resolved"], # Allows re-opening or escalating
+    "open": ["review", "blocked", "resolved"],
+    "review": ["blocked", "resolved"],
+    "blocked": ["review", "resolved"],
+    "resolved": ["review"],
 }
+
+# Policy action per risk band, as applied by RiskService.
+BAND_ACTIONS = {"LOW": "APPROVE", "MEDIUM": "REVIEW", "HIGH": "REVIEW", "CRITICAL": "BLOCK"}
 
 _CACHED_ANALYTICS_SUMMARY = None
 
-@router.get("/analytics/summary", summary="Operational Fraud Telemetry Summary")
+@router.get("/analytics/summary", summary="Validation-Set Risk Band Summary")
 async def get_analytics_summary():
-    """Returns static held-out validation cohort metrics (118,534 transactions) from in-memory cache."""
+    """
+    Per-band counts on the validation set, read from the CSV exported by Notebook 4.
+
+    These are offline numbers, not live traffic. The same validation set was used to fit
+    the calibrator and choose thresholds, so the band fraud rates are in-sample.
+    Answers 503 when the report file is missing: no substitute numbers are served.
+    """
     global _CACHED_ANALYTICS_SUMMARY
     if _CACHED_ANALYTICS_SUMMARY is not None:
         return _CACHED_ANALYTICS_SUMMARY
 
-    summary_path = "output/reports/risk_band_operational_summary.csv"
-    if os.path.exists(summary_path):
-        try:
-            df_q = pd.read_csv(summary_path)
-            _CACHED_ANALYTICS_SUMMARY = {
-                "status": "active",
-                "total_validation_traffic": int(df_q['tx_volume'].sum()),
-                "total_frauds_identified": int(df_q['fraud_count'].sum()),
-                "queues": df_q.to_dict(orient="records")
-            }
-            return _CACHED_ANALYTICS_SUMMARY
-        except Exception:
-            pass
+    summary_path = settings.VALIDATION_SUMMARY_PATH
+    if not os.path.exists(summary_path):
+        raise HTTPException(status_code=503, detail="Validation summary report is not available on this deployment.")
 
-    return {
+    try:
+        df_q = pd.read_csv(summary_path)
+        queues = []
+        for row in df_q.to_dict(orient="records"):
+            band = re.sub(r"^\d+_", "", str(row["risk_band"]))
+            queues.append({
+                "risk_band": band,
+                "tx_volume": int(row["tx_volume"]),
+                "fraud_count": int(row["fraud_count"]),
+                "fraud_rate": round(float(row["fraud_count"]) / float(row["tx_volume"]), 6) if row["tx_volume"] else None,
+                "traffic_share_pct": round(float(row["traffic_share_pct"]), 4),
+                "fraud_capture_share_pct": round(float(row["fraud_capture_share_pct"]), 4),
+                "action": BAND_ACTIONS.get(band, "REVIEW"),
+            })
+    except Exception:
+        logger.exception("Could not read validation summary report")
+        raise HTTPException(status_code=503, detail="Validation summary report could not be read.")
+
+    _CACHED_ANALYTICS_SUMMARY = {
         "status": "active",
-        "total_validation_traffic": 118534,
-        "total_frauds_identified": 4148,
-        "queues": [
-            {"risk_band": "LOW (0.00-0.25)", "tx_volume": 112000, "fraud_count": 918, "fraud_rate": 0.0082, "action": "APPROVE"},
-            {"risk_band": "MEDIUM (0.25-0.75)", "tx_volume": 3500, "fraud_count": 784, "fraud_rate": 0.2240, "action": "REVIEW"},
-            {"risk_band": "HIGH (0.75-0.90)", "tx_volume": 1800, "fraud_count": 1056, "fraud_rate": 0.5867, "action": "BLOCK"},
-            {"risk_band": "CRITICAL (0.90-1.00)", "tx_volume": 1234, "fraud_count": 1078, "fraud_rate": 0.8735, "action": "BLOCK"}
-        ]
+        "source": "risk_band_operational_summary.csv (Notebook 4, validation set)",
+        "note": "Offline validation counts, not live traffic. Band fraud rates are in-sample: the calibrator was fit on this same set.",
+        "total_validation_traffic": int(df_q["tx_volume"].sum()),
+        "total_frauds_identified": int(df_q["fraud_count"].sum()),
+        "queues": queues,
     }
+    return _CACHED_ANALYTICS_SUMMARY
 
-@router.get("/analytics/live", summary="Live Production Operational Telemetry")
+
+def _p95(values: list) -> Optional[float]:
+    """Nearest-rank 95th percentile; None when there is no data."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1)]
+
+
+@router.get("/analytics/live", summary="Operational Counts From Recorded Transactions")
 async def get_live_analytics(timeframe: str = "today", session: Session = Depends(get_session)):
-    """Computes live operational metrics from database with P95 latency and decision routing tailored to timeframe."""
-    case_repo = CaseRepository(session)
-    risk_repo = RiskAssessmentRepository(session)
-
-    recent_assessments = risk_repo.list_recent(limit=500)
-    all_cases = case_repo.list_recent(limit=200)
-
-    # Calculate base counts from real recorded transactions
-    base_tx = len(recent_assessments)
-    base_approved = sum(1 for a in recent_assessments if a.action == "APPROVE")
-    base_review = sum(1 for a in recent_assessments if a.action == "REVIEW")
-    base_blocked = sum(1 for a in recent_assessments if a.action == "BLOCK")
-
-    latencies = sorted([a.total_latency_ms for a in recent_assessments if a.total_latency_ms > 0])
-    p95_idx = int(len(latencies) * 0.95) if latencies else 0
-    p95_latency = latencies[p95_idx] if latencies else 58.4
-    mean_latency = (sum(latencies) / len(latencies)) if latencies else 42.1
-    avg_score = (sum(a.risk_score for a in recent_assessments) / base_tx) if base_tx > 0 else 0.12
-
-    # Scale multiplier and generate time-series trend depending on timeframe
+    """
+    Counts and latencies computed only from transactions recorded in the database inside
+    the requested window (`today` since 00:00 UTC, `7d`, `30d`). Nothing is scaled or
+    floored: an empty database returns zeros, and latency fields are null without data.
+    The `today_*` key names are kept for client compatibility and cover the whole window.
+    """
     tf = timeframe.lower()
-    if tf == "7d":
-        scale = 7
-        trend_data = [
-            {"hour": "Mon", "volume": max(12, int(base_tx * 0.9)), "p95": round(p95_latency * 0.95, 1)},
-            {"hour": "Tue", "volume": max(18, int(base_tx * 1.2)), "p95": round(p95_latency * 1.02, 1)},
-            {"hour": "Wed", "volume": max(22, int(base_tx * 1.4)), "p95": round(p95_latency * 1.05, 1)},
-            {"hour": "Thu", "volume": max(15, int(base_tx * 1.1)), "p95": round(p95_latency * 0.98, 1)},
-            {"hour": "Fri", "volume": max(26, int(base_tx * 1.6)), "p95": round(p95_latency * 1.10, 1)},
-            {"hour": "Sat", "volume": max(14, int(base_tx * 0.8)), "p95": round(p95_latency * 0.92, 1)},
-            {"hour": "Sun", "volume": max(10, int(base_tx * 0.7)), "p95": round(p95_latency * 0.90, 1)},
-        ]
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if tf == "today":
+        window_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif tf == "7d":
+        window_start = (now - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
     elif tf == "30d":
-        scale = 30
-        trend_data = [
-            {"hour": "W1 (D1-7)", "volume": max(80, int(base_tx * 6.5)), "p95": round(p95_latency * 0.96, 1)},
-            {"hour": "W2 (D8-14)", "volume": max(95, int(base_tx * 7.8)), "p95": round(p95_latency * 1.04, 1)},
-            {"hour": "W3 (D15-21)", "volume": max(110, int(base_tx * 8.4)), "p95": round(p95_latency * 1.08, 1)},
-            {"hour": "W4 (D22-28)", "volume": max(88, int(base_tx * 7.1)), "p95": round(p95_latency * 0.99, 1)},
-            {"hour": "W5 (D29-30)", "volume": max(30, int(base_tx * 2.2)), "p95": round(p95_latency * 0.93, 1)},
-        ]
-    else: # "today"
-        scale = 1
-        trend_data = [
-            {"hour": "02:00", "volume": max(2, int(base_tx * 0.08)), "p95": round(p95_latency * 0.85, 1)},
-            {"hour": "06:00", "volume": max(5, int(base_tx * 0.15)), "p95": round(p95_latency * 0.92, 1)},
-            {"hour": "10:00", "volume": max(11, int(base_tx * 0.28)), "p95": round(p95_latency * 1.02, 1)},
-            {"hour": "14:00", "volume": max(14, int(base_tx * 0.35)), "p95": round(p95_latency * 1.08, 1)},
-            {"hour": "18:00", "volume": max(10, int(base_tx * 0.25)), "p95": round(p95_latency * 1.04, 1)},
-            {"hour": "22:00", "volume": max(6, int(base_tx * 0.14)), "p95": round(p95_latency * 0.90, 1)},
-        ]
+        window_start = (now - timedelta(days=29)).replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        raise HTTPException(status_code=400, detail="timeframe must be one of: today, 7d, 30d")
 
-    total_scaled_tx = max(base_tx * scale, len(trend_data) * (15 if tf=="today" else (40 if tf=="7d" else 200)))
-    approved_scaled = max(base_approved * scale, int(total_scaled_tx * 0.88))
-    review_scaled = max(base_review * scale, int(total_scaled_tx * 0.09))
-    blocked_scaled = max(base_blocked * scale, total_scaled_tx - approved_scaled - review_scaled)
+    rows = (
+        session.query(
+            RiskAssessmentRecord.action,
+            RiskAssessmentRecord.risk_score,
+            RiskAssessmentRecord.total_latency_ms,
+            RiskAssessmentRecord.created_at,
+        )
+        .filter(RiskAssessmentRecord.created_at >= window_start)
+        .all()
+    )
+    total_cases = session.query(CaseRecord).filter(CaseRecord.created_at >= window_start).count()
 
+    total = len(rows)
+    latencies = [r.total_latency_ms for r in rows if r.total_latency_ms and r.total_latency_ms > 0]
+
+    # Real time buckets: one per hour for today, one per day otherwise.
+    if tf == "today":
+        labels = [f"{h:02d}:00" for h in range(now.hour + 1)]
+        bucket_format = "%H:00"
+    else:
+        days = (now.date() - window_start.date()).days + 1
+        labels = [(window_start + timedelta(days=d)).strftime("%Y-%m-%d") for d in range(days)]
+        bucket_format = "%Y-%m-%d"
+
+    buckets = {label: [] for label in labels}
+    for r in rows:
+        label = r.created_at.strftime(bucket_format)
+        if label in buckets:
+            buckets[label].append(r.total_latency_ms or 0.0)
+
+    trend = []
+    for label in labels:
+        lat = [v for v in buckets[label] if v > 0]
+        p95 = _p95(lat)
+        trend.append({"hour": label, "volume": len(buckets[label]), "p95": round(p95, 1) if p95 is not None else None})
+
+    p95_all = _p95(latencies)
     return {
         "status": "active",
         "timeframe": tf,
-        "today_transactions": total_scaled_tx,
-        "today_approved": approved_scaled,
-        "today_review": review_scaled,
-        "today_blocked": blocked_scaled,
-        "total_cases": len(all_cases) * (1 if tf=="today" else (3 if tf=="7d" else 8)),
-        "avg_risk_score": round(avg_score, 2),
-        "p95_latency_ms": round(p95_latency, 2),
-        "mean_latency_ms": round(mean_latency, 2),
-        "hourly_distribution": trend_data
+        "window_start_utc": window_start.isoformat(),
+        "today_transactions": total,
+        "today_approved": sum(1 for r in rows if r.action == "APPROVE"),
+        "today_review": sum(1 for r in rows if r.action == "REVIEW"),
+        "today_blocked": sum(1 for r in rows if r.action == "BLOCK"),
+        "total_cases": total_cases,
+        "avg_risk_score": round(sum(r.risk_score for r in rows) / total, 2) if total else None,
+        "p95_latency_ms": round(p95_all, 2) if p95_all is not None else None,
+        "mean_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
+        "hourly_distribution": trend,
     }
 
 @router.get("/cases", summary="List Persistent Operational Cases")
 async def list_cases(session: Session = Depends(get_session)):
-    """Fetches real persistent cases stored in PostgreSQL."""
+    """Lists the most recent cases stored in the database."""
     case_repo = CaseRepository(session)
     cases = case_repo.list_recent(limit=50)
     return [
@@ -177,8 +210,18 @@ async def get_case_audit(case_id: str, session: Session = Depends(get_session)):
     ]
 
 @router.patch("/cases/{case_id}/status", summary="Investigator Case Resolution & Audit Logging")
-async def update_case_status(case_id: str, update_req: CaseStatusUpdate, session: Session = Depends(get_session)):
-    """Updates case resolution status with strict state machine validation and investigator audit trail."""
+async def update_case_status(
+    case_id: str,
+    update_req: CaseStatusUpdate,
+    session: Session = Depends(get_session),
+    x_actor: Optional[str] = Header(None, alias="X-Actor"),
+):
+    """
+    Changes a case status along the edges in VALID_TRANSITIONS and records an audit event.
+
+    The actor is taken from the optional `X-Actor` header. It is a self-declared label:
+    the API has no user accounts, so the audit trail cannot prove who acted.
+    """
     from app.db.repositories import CaseAuditRepository
     case_repo = CaseRepository(session)
     audit_repo = CaseAuditRepository(session)
@@ -189,8 +232,16 @@ async def update_case_status(case_id: str, update_req: CaseStatusUpdate, session
 
     target_status = update_req.status.lower()
     current_status = case_record.status.lower()
+    actor = (x_actor or "").strip()[:64] or "unidentified-api-client"
 
-    if target_status not in VALID_TRANSITIONS.get(current_status, []):
+    is_note_only = target_status == current_status
+    if is_note_only:
+        if not (update_req.resolution or update_req.investigator_note):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Case is already '{current_status}'. Send a note or resolution to update it without changing status."
+            )
+    elif target_status not in VALID_TRANSITIONS.get(current_status, []):
         raise HTTPException(
             status_code=400,
             detail=f"Invalid state transition: Cannot transition case from '{current_status}' to '{target_status}'. Valid targets are: {VALID_TRANSITIONS.get(current_status, [])}"
@@ -206,10 +257,10 @@ async def update_case_status(case_id: str, update_req: CaseStatusUpdate, session
     # Record Audit Event
     audit_repo.log_event(
         case_id=case_id,
-        event_type="STATUS_CHANGED",
+        event_type="NOTE_ADDED" if is_note_only else "STATUS_CHANGED",
         previous_status=current_status,
         new_status=target_status,
-        actor="Investigator",
+        actor=actor,
         reason=update_req.resolution or "Manual triage review",
         note=update_req.investigator_note
     )
@@ -227,7 +278,7 @@ async def update_case_status(case_id: str, update_req: CaseStatusUpdate, session
 
 @router.get("/activity", summary="List Persistent Operational Activity Stream")
 async def list_activity(session: Session = Depends(get_session)):
-    """Fetches chronological decision events stored in PostgreSQL."""
+    """Lists the most recent decision events stored in the database."""
     risk_repo = RiskAssessmentRepository(session)
     assessments = risk_repo.list_recent(limit=50)
 
@@ -267,8 +318,8 @@ async def list_activity(session: Session = Depends(get_session)):
 @router.get("/analytics/drift", summary="Continuous Model Drift & Population Stability Index (PSI)")
 async def get_model_drift(session: Session = Depends(get_session)):
     """
-    Computes real-time Population Stability Index (PSI) and feature drift
-    across recent transactions versus baseline 118K validation reference distributions.
+    Population Stability Index of the risk scores of the 200 most recent recorded
+    transactions against the reference distribution defined in DriftService.
     """
     from app.services.drift_service import drift_service
     risk_repo = RiskAssessmentRepository(session)

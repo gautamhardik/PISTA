@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type CaseItem } from "@/lib/api";
-import { PageHeader, StatusBadge } from "@/components/ui/primitives";
+import { api, errorMessage, isDemoData, type CaseItem } from "@/lib/api";
+import { PageHeader, StatusBadge, BackendError, NoticeBanner } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
   Search,
@@ -39,6 +39,8 @@ export default function CasesPage() {
   const [cases, setCases] = useState<CaseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [isDemo, setIsDemo] = useState(false);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -57,10 +59,12 @@ export default function CasesPage() {
       setLoading(true);
       const data = await api.cases();
       setCases(data);
+      setIsDemo(isDemoData(data));
       setError(null);
     } catch (err: any) {
       console.error(err);
-      setError("Unable to hydrate cases from PostgreSQL.");
+      setCases([]);
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -90,9 +94,15 @@ export default function CasesPage() {
   const handleUpdateStatus = async (newStatus: "review" | "resolved" | "blocked") => {
     if (!selectedCase) return;
     setActionLoading(true);
+    setNotice(null);
 
     try {
-      await api.updateCaseStatus(selectedCase.id, newStatus, resolutionReason, investigatorNote);
+      const result = await api.updateCaseStatus(selectedCase.id, newStatus, resolutionReason, investigatorNote);
+      setNotice(
+        result.status === "simulated"
+          ? "Simulated (demo mode): this change was not saved anywhere."
+          : "Case status saved."
+      );
       await loadCases();
       
       // Refresh audit
@@ -107,7 +117,7 @@ export default function CasesPage() {
       });
     } catch (err: any) {
       console.error(err);
-      alert(err.message || "Failed to update case status.");
+      alert(errorMessage(err));
     } finally {
       setActionLoading(false);
     }
@@ -185,11 +195,15 @@ export default function CasesPage() {
         </div>
 
         {/* Cases Table or Empty State */}
+        {notice && <div className="mb-4"><NoticeBanner>{notice}</NoticeBanner></div>}
+        {isDemo && !error && <div className="mb-4"><NoticeBanner>Sample cases (demo mode). Status changes are simulated, not saved.</NoticeBanner></div>}
         {loading ? (
           <div className="card-surface p-12 text-center backdrop-blur-2xl bg-[#0f131a]/85">
             <Layers className="w-8 h-8 text-[#C7F36B] animate-pulse mx-auto mb-3" />
             <p className="text-xs font-mono text-zinc-400">Hydrating case records from PostgreSQL…</p>
           </div>
+        ) : error ? (
+          <BackendError reason={error} onRetry={loadCases} />
         ) : filteredCases.length === 0 ? (
           <div className="card-surface p-14 text-center backdrop-blur-2xl bg-[#0f131a]/85 border-white/[0.08]">
             <div className="w-12 h-12 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center mx-auto mb-4">

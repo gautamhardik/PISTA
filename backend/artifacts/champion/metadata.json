@@ -7,7 +7,7 @@
     "pr_auc": 0.545,
     "roc_auc": 0.913,
     "f1_score_tau50": 0.3854,
-    "optimal_f1_score": 0.8,
+    "optimal_f1_threshold": 0.8,
     "calibrated_brier_score": 0.0234
   },
   "challenger_metrics": {

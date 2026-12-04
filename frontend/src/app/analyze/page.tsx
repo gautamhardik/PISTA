@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type TransactionInput, type PredictionResponse } from "@/lib/api";
+import { api, errorMessage, type TransactionInput, type PredictionResponse } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { PageHeader } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
@@ -64,7 +64,7 @@ export default function AnalyzePage() {
       router.push("/result");
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "Failed to analyze transaction.");
+      setError(errorMessage(err));
       setLoading(false);
       setAnalysisStep(null);
     }
@@ -118,7 +118,7 @@ export default function AnalyzePage() {
             dispatch({ type: "SET_PREDICTION", payload: verification });
             router.push("/result");
           } catch (err: any) {
-            setError(err.message || "Payment verification failed.");
+            setError(errorMessage(err));
             setLoading(false);
           }
         },

@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from app.core.config import settings
 from app.services.model_service import model_service
 
 router = APIRouter()
@@ -14,12 +15,12 @@ async def get_model_info():
             "sample_features": model_service.feature_order[:15]
         },
         "operating_policy": {
-            "tau_review": 0.25,
-            "tau_block": 0.75,
+            "tau_review": settings.TAU_REVIEW,
+            "tau_block": settings.TAU_BLOCK,
             "actions": {
-                "APPROVE": "P < 0.25",
-                "REVIEW": "0.25 <= P < 0.75",
-                "BLOCK": "P >= 0.75"
+                "APPROVE": f"P < {settings.TAU_REVIEW}",
+                "REVIEW": f"{settings.TAU_REVIEW} <= P < {settings.TAU_BLOCK}",
+                "BLOCK": f"P >= {settings.TAU_BLOCK}"
             }
         }
     }

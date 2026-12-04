@@ -13,17 +13,17 @@ class RiskService:
             risk_level = "LOW"
             action = "APPROVE"
             decision = "LEGITIMATE"
-            rule = "Calibrated probability < 0.25 (Frictionless Auto-Approval)"
+            rule = f"Calibrated probability < {settings.TAU_REVIEW:.2f} (Auto-Approval)"
         elif calibrated_prob < settings.TAU_BLOCK:
             risk_level = "HIGH" if calibrated_prob >= 0.50 else "MEDIUM"
             action = "REVIEW"
             decision = "SUSPICIOUS"
-            rule = "0.25 <= Calibrated probability < 0.75 (Triage to Analyst Queue)"
+            rule = f"{settings.TAU_REVIEW:.2f} <= Calibrated probability < {settings.TAU_BLOCK:.2f} (Triage to Analyst Queue)"
         else:
             risk_level = "CRITICAL"
             action = "BLOCK"
             decision = "FRAUD"
-            rule = "Calibrated probability >= 0.75 (Automated High-Precision Decline, 87.35% precision)"
+            rule = f"Calibrated probability >= {settings.TAU_BLOCK:.2f} (Automated Decline)"
 
         risk = RiskAssessment(
             raw_probability=round(raw_prob, 4),

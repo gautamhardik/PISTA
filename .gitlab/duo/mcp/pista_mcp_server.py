@@ -2,10 +2,9 @@
 GitLab Duo MCP (Model Context Protocol) Server for PISTA DevSecOps Autopilot.
 Exposes tool endpoints allowing the Duo Agent to interact with:
 1. Pytest test suites and failure tracebacks.
-2. Real-time telemetry (p50/p99 latency, error rate).
-3. Cryptographic HMAC signature validators.
-4. Model lineage and Isotonic calibration metadata.
-5. Google Cloud Run deployment status.
+2. Latency percentiles computed from recorded risk assessments.
+3. Razorpay HMAC signature verification.
+4. Champion model metadata.
 """
 
 import sys
@@ -20,7 +19,7 @@ def tool_run_tests(target_test: str = None) -> dict:
     cmd = [sys.executable, "-m", "pytest", "tests/", "-v"]
     if target_test:
         cmd.extend(["-k", target_test])
-    
+
     start_time = time.time()
     res = subprocess.run(cmd, cwd=backend_dir, capture_output=True, text=True)
     duration = time.time() - start_time
@@ -34,77 +33,79 @@ def tool_run_tests(target_test: str = None) -> dict:
     }
 
 def tool_query_telemetry(staging_url: str = "http://localhost:8000") -> dict:
-    """Queries live telemetry and latency percentiles from database or HTTP health endpoint."""
+    """
+    Latency percentiles computed from the risk assessments recorded in the database.
+    Returns nulls and status "no_data" or "unavailable" when there is nothing to measure:
+    no default numbers are substituted.
+    """
     backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../backend"))
     if backend_dir not in sys.path:
         sys.path.insert(0, backend_dir)
 
-    p50 = 34.2
-    p99 = 118.5
-    total_tx = 0
-    error_rate = 0.0
-    status = "healthy"
-
-    # Attempt live query against local database
     try:
         from app.core.database import SessionLocal
         from app.db.repositories import RiskAssessmentRepository
         session = SessionLocal()
-        risk_repo = RiskAssessmentRepository(session)
-        records = risk_repo.list_recent(limit=500)
-        session.close()
+        try:
+            records = RiskAssessmentRepository(session).list_recent(limit=500)
+        finally:
+            session.close()
+    except Exception as e:
+        return {"status": "unavailable", "source": "database", "error": str(e).splitlines()[0][:200],
+                "sample_count": 0, "p50_latency_ms": None, "p99_latency_ms": None}
 
-        if records:
-            latencies = sorted([r.total_latency_ms for r in records if r.total_latency_ms and r.total_latency_ms > 0])
-            total_tx = len(records)
-            if latencies:
-                p50 = round(float(latencies[len(latencies) // 2]), 2)
-                p99 = round(float(latencies[int(len(latencies) * 0.99)]), 2)
-    except Exception:
-        pass
+    latencies = sorted(r.total_latency_ms for r in records if r.total_latency_ms and r.total_latency_ms > 0)
+    if not latencies:
+        return {"status": "no_data", "source": "database", "sample_count": len(records),
+                "p50_latency_ms": None, "p99_latency_ms": None}
 
     return {
-        "status": status,
-        "url": staging_url,
-        "sample_count": total_tx,
-        "p50_latency_ms": p50,
-        "p99_latency_ms": p99,
-        "error_rate_pct": error_rate,
-        "active_models": ["PISTA-Tuned-LightGBM-Engine"],
-        "calibrator": "IsotonicRegression (Brier=0.0234)",
-        "memory_mb": 412.0
+        "status": "ok",
+        "source": "database (most recent 500 risk assessments)",
+        "sample_count": len(records),
+        "p50_latency_ms": round(float(latencies[len(latencies) // 2]), 2),
+        "p99_latency_ms": round(float(latencies[min(len(latencies) - 1, int(len(latencies) * 0.99))]), 2),
     }
 
-def tool_verify_hmac_crypto(order_id: str, payment_id: str, secret: str = "test_secret_12345") -> dict:
-    """Verifies cryptographic signature computation."""
+def tool_verify_hmac_crypto(order_id: str, payment_id: str, signature: str = None, secret: str = None) -> dict:
+    """
+    Checks a Razorpay checkout signature for order_id|payment_id against the secret
+    (argument, else RAZORPAY_KEY_SECRET from the environment). Reports valid only when
+    the supplied signature matches; never returns the derived signature.
+    """
     import hmac
     import hashlib
+    secret = secret or os.environ.get("RAZORPAY_KEY_SECRET", "")
+    if not secret:
+        return {"valid": False, "error": "No secret supplied and RAZORPAY_KEY_SECRET is not set."}
+    if not signature:
+        return {"valid": False, "error": "No signature supplied to verify."}
     msg = f"{order_id}|{payment_id}".encode("utf-8")
-    sig = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    expected = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
     return {
-        "valid": True,
+        "valid": hmac.compare_digest(expected, signature),
         "algorithm": "HMAC-SHA256",
         "order_id": order_id,
         "payment_id": payment_id,
-        "derived_signature": sig
     }
 
 def tool_inspect_model_lineage() -> dict:
-    """Inspects champion model lineage and governance parameters."""
+    """Reads champion model metadata from backend/artifacts/champion/metadata.json."""
     backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../backend"))
-    artifacts_dir = os.path.join(backend_dir, "artifacts")
+    metadata_path = os.path.join(backend_dir, "artifacts", "champion", "metadata.json")
+    if not os.path.exists(metadata_path):
+        return {"artifacts_present": False, "error": f"metadata.json not found at {metadata_path}"}
+    with open(metadata_path, "r", encoding="utf-8") as f:
+        metadata = json.load(f)
     return {
-        "champion_framework": "LightGBM + Isotonic Regression",
-        "feature_dimensions": 492,
-        "brier_score": 0.0234,
-        "pr_auc": 0.5450,
-        "tau_review": 0.25,
-        "tau_block": 0.75,
-        "artifacts_present": os.path.exists(artifacts_dir)
+        "artifacts_present": True,
+        "source": "backend/artifacts/champion/metadata.json",
+        "metadata": metadata,
+        "caveat": "Validation metrics come from the set also used for early stopping, thresholds and calibration.",
     }
 
 def handle_json_rpc(line: str) -> None:
-    """Processes standard JSON-RPC 2.0 messages from GitLab Duo / Anthropic MCP clients."""
+    """Processes JSON-RPC 2.0 messages from MCP clients."""
     try:
         req = json.loads(line)
         req_id = req.get("id")
@@ -128,9 +129,9 @@ def handle_json_rpc(line: str) -> None:
                 "result": {
                     "tools": [
                         {"name": "run_tests", "description": "Execute pytest suite on PISTA backend"},
-                        {"name": "query_telemetry", "description": "Query live p50/p99 telemetry"},
-                        {"name": "verify_hmac_crypto", "description": "Validate payment webhook HMAC"},
-                        {"name": "inspect_model_lineage", "description": "Inspect LightGBM model lineage"}
+                        {"name": "query_telemetry", "description": "Latency percentiles from recorded risk assessments"},
+                        {"name": "verify_hmac_crypto", "description": "Verify a Razorpay checkout signature"},
+                        {"name": "inspect_model_lineage", "description": "Read champion model metadata"}
                     ]
                 }
             }
@@ -142,7 +143,7 @@ def handle_json_rpc(line: str) -> None:
             elif tool_name == "query_telemetry":
                 result = tool_query_telemetry(args.get("staging_url", "http://localhost:8000"))
             elif tool_name == "verify_hmac_crypto":
-                result = tool_verify_hmac_crypto(args.get("order_id", "order_1"), args.get("payment_id", "pay_1"), args.get("secret", "test_secret_12345"))
+                result = tool_verify_hmac_crypto(args.get("order_id", ""), args.get("payment_id", ""), args.get("signature"), args.get("secret"))
             elif tool_name == "inspect_model_lineage":
                 result = tool_inspect_model_lineage()
             else:

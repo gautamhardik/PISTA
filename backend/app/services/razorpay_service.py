@@ -15,10 +15,24 @@ from app.services.risk_service import risk_service
 from app.services.explanation_service import explanation_service
 from app.schemas.prediction import PredictionResponse, ModelInfo, DecisionAction, PerformanceTelemetry
 from app.db.repositories import TransactionRepository, PaymentRepository, RiskAssessmentRepository, CaseRepository
+from app.models.db_models import PaymentRecord, RiskAssessmentRecord
+
+
+class RazorpayNotConfiguredError(RuntimeError):
+    """Razorpay credentials are missing on this deployment."""
+
+
+class PaymentGatewayError(RuntimeError):
+    """The Razorpay API could not be reached or returned an error."""
+
+
+class PaymentAlreadyVerifiedError(RuntimeError):
+    """This payment was already verified and scored."""
+
 
 class RazorpayService:
     """
-    Coordinates end-to-end Razorpay Test Mode transactions with the RiskGuard ML engine:
+    Coordinates Razorpay Test Mode transactions with the fraud model:
     1. Server-side Order creation
     2. Payment verification
     3. Tuned LightGBM inference & calibration
@@ -28,14 +42,20 @@ class RazorpayService:
 
     def create_order(self, amount_inr: float, currency: str = "INR", receipt: Optional[str] = None, session: Optional[Session] = None) -> Dict[str, Any]:
         """Creates a Razorpay Test Order and records it."""
+        if not settings.razorpay_configured:
+            raise RazorpayNotConfiguredError("Razorpay credentials are not configured.")
         amount_paise = int(round(amount_inr * 100))
-        receipt_id = receipt or f"RG-TEST-{uuid.uuid4().hex[:8]}"
+        receipt_id = receipt or f"PISTA-TEST-{uuid.uuid4().hex[:12]}"
 
-        order = razorpay_client.create_order(
-            amount_paise=amount_paise,
-            currency=currency,
-            receipt=receipt_id
-        )
+        try:
+            order = razorpay_client.create_order(
+                amount_paise=amount_paise,
+                currency=currency,
+                receipt=receipt_id
+            )
+        except Exception as e:
+            logger.error(f"Razorpay order creation failed: {e}")
+            raise PaymentGatewayError("The payment gateway rejected or did not answer the order request.") from e
 
         if session:
             try:
@@ -70,10 +90,17 @@ class RazorpayService:
         session: Optional[Session] = None
     ) -> PredictionResponse:
         """
-        Verifies signature, fetches payment from Razorpay, runs Tuned LightGBM champion,
-        generates SHAP explanation, and atomically persists relational state in database.
+        Verifies the checkout signature, fetches the payment from Razorpay, checks that it
+        belongs to the order and matches its amount, scores it once, and persists the result.
+
+        Raises ValueError for an untrusted or inconsistent request, PaymentAlreadyVerifiedError
+        on a replay, and PaymentGatewayError when Razorpay cannot be reached. There is no
+        default payment: a payment that cannot be fetched is not scored.
         """
         t_start = time.perf_counter()
+
+        if not settings.razorpay_configured:
+            raise RazorpayNotConfiguredError("Razorpay credentials are not configured.")
 
         # 1. HMAC-SHA256 Signature Verification
         is_valid_sig = verify_payment_signature(order_id, payment_id, signature, settings.RAZORPAY_KEY_SECRET)
@@ -81,20 +108,41 @@ class RazorpayService:
             logger.error(f"Invalid HMAC-SHA256 signature for Razorpay payment {payment_id}!")
             raise ValueError("Payment signature verification failed. Untrusted checkout response.")
 
-        # 2. Fetch payment metadata from Razorpay API
+        # 2. Replay protection: a payment is scored once
+        if session is not None:
+            already = session.query(RiskAssessmentRecord).filter(
+                RiskAssessmentRecord.razorpay_payment_id == payment_id
+            ).first()
+            if already is not None:
+                raise PaymentAlreadyVerifiedError(f"Payment {payment_id} was already verified.")
+
+        # 3. Fetch the payment from Razorpay (server-side source of truth)
         try:
             payment_info = razorpay_client.fetch_payment(payment_id)
         except Exception as e:
-            logger.warning(f"Could not fetch payment {payment_id} from Razorpay: {e}. Using fallback.")
-            payment_info = {"id": payment_id, "amount": 10000, "currency": "INR", "method": "card"}
+            logger.error(f"Could not fetch payment {payment_id} from Razorpay: {e}")
+            raise PaymentGatewayError("Could not fetch the payment from the gateway.") from e
 
-        amount_paise = payment_info.get("amount", 10000)
+        # 4. Consistency checks against the order
+        if payment_info.get("order_id") != order_id:
+            raise ValueError("Payment does not belong to this order.")
+        if payment_info.get("status") == "failed":
+            raise ValueError("Payment failed at the gateway.")
+        amount_paise = payment_info.get("amount")
+        if not isinstance(amount_paise, int) or amount_paise <= 0:
+            raise PaymentGatewayError("Gateway returned a payment without a valid amount.")
+        if session is not None:
+            order_rec = session.query(PaymentRecord).filter(PaymentRecord.razorpay_order_id == order_id).first()
+            if order_rec is not None and order_rec.amount_paise and order_rec.amount_paise != amount_paise:
+                raise ValueError("Payment amount does not match the order amount.")
 
-        # 3. Canonical Adapter -> 492 features
+        # 5. Canonical Adapter -> 492 features (client metadata is untrusted)
+        demo_overrides = settings.RAZORPAY_ALLOW_CLIENT_OVERRIDES
         txn_input = razorpay_adapter.to_canonical_transaction(
             amount_paise=amount_paise,
             payment_data=payment_info,
-            customer_data=customer_metadata
+            customer_data=customer_metadata,
+            allow_client_overrides=demo_overrides
         )
 
         # 4. Preprocessing & Booster scoring
@@ -112,9 +160,10 @@ class RazorpayService:
         explanation_obj = explanation_service.explain_transaction(features_df, risk_obj.risk_level)
 
         total_latency = (time.perf_counter() - t_start) * 1000.0
-        txn_uuid = uuid.uuid4().hex[:8]
+        txn_uuid = uuid.uuid4().hex[:16]
+        rule_prefix = "Razorpay Verified (DEMO: client-supplied features)" if demo_overrides else "Razorpay Verified"
 
-        model_name = model_service.metadata.get("model_name", "RiskGuard-Tuned-LightGBM-Champion")
+        model_name = model_service.metadata.get("model_name", "PISTA-Tuned-LightGBM-Champion")
         model_version = model_service.metadata.get("model_version", "1.0.0")
 
         response = PredictionResponse(
@@ -129,7 +178,7 @@ class RazorpayService:
             decision=DecisionAction(
                 decision=decision_obj.decision,
                 action=decision_obj.action,
-                policy_rule=f"Razorpay Verified: {decision_obj.policy_rule}"
+                policy_rule=f"{rule_prefix}: {decision_obj.policy_rule}"
             ),
             explanation=explanation_obj,
             telemetry=PerformanceTelemetry(
@@ -158,7 +207,7 @@ class RazorpayService:
                     product_cd=txn_input.ProductCD,
                     card_network=txn_input.card4,
                     card_type=txn_input.card6,
-                    email=customer_metadata.get("email") if customer_metadata else None,
+                    email=txn_input.P_emaildomain,
                     device_type=txn_input.DeviceType
                 )
                 session.flush() # Populate tx_rec.id
@@ -197,8 +246,7 @@ class RazorpayService:
                 session.flush() # Populate risk_rec.id
 
                 # D. Create Case
-                total_cases = case_repo.count()
-                case_id = f"RG-{total_cases + 1848}"
+                case_id = f"RG-{txn_uuid.upper()}"
                 case_repo.create(
                     case_id=case_id,
                     transaction_id=tx_rec.id,

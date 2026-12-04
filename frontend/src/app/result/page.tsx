@@ -70,8 +70,6 @@ export default function ResultPage() {
   // Layered Latencies
   const inferenceMs = telemetry.inference_latency_ms;
   const totalMs = telemetry.total_latency_ms;
-  const featurePipelineMs = Math.max(1.8, Math.min(6.5, (totalMs - inferenceMs) * 0.25));
-  const explanationMs = Math.max(2.1, Math.min(8.0, (totalMs - inferenceMs) * 0.35));
 
   return (
     <div className="relative min-h-screen px-8 lg:px-20 py-12 max-w-5xl mx-auto overflow-hidden">
@@ -101,6 +99,9 @@ export default function ResultPage() {
           </div>
         </div>
 
+        {prediction.isDemo && (
+          <p className="mb-4 text-xs font-mono text-amber-300">Demo mode: this result is generated sample data, not live model output.</p>
+        )}
         <div className="flex items-center justify-between mb-8">
           <div className="cursor-default group">
             <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-[#C7F36B] font-bold block mb-1 group-hover:drop-shadow-[0_0_12px_rgba(199,243,107,0.6)] transition-all">
@@ -165,19 +166,11 @@ export default function ResultPage() {
               </p>
             </div>
 
-            {/* Explicit 4-Layer Latency Breakdown */}
-            <div className="grid grid-cols-4 gap-2 pt-5 border-t border-white/[0.08] font-mono text-[11px] cursor-default">
+            {/* Latency (as reported by the API) */}
+            <div className="grid grid-cols-2 gap-2 pt-5 border-t border-white/[0.08] font-mono text-[11px] cursor-default">
               <div className="group hover:bg-white/[0.03] p-1.5 rounded-lg transition-colors">
                 <span className="text-zinc-500 group-hover:text-zinc-300 block text-[9px] uppercase transition-colors">Model Inference</span>
                 <span className="text-white group-hover:text-[#3395ff] font-semibold transition-colors">{inferenceMs < 1 ? "< 1.0 ms" : `${inferenceMs.toFixed(2)} ms`}</span>
-              </div>
-              <div className="group hover:bg-white/[0.03] p-1.5 rounded-lg transition-colors">
-                <span className="text-zinc-500 group-hover:text-zinc-300 block text-[9px] uppercase transition-colors">Feature Pipeline</span>
-                <span className="text-zinc-300 group-hover:text-white font-semibold transition-colors">{featurePipelineMs.toFixed(1)} ms</span>
-              </div>
-              <div className="group hover:bg-white/[0.03] p-1.5 rounded-lg transition-colors">
-                <span className="text-zinc-500 group-hover:text-zinc-300 block text-[9px] uppercase transition-colors">SHAP Explanation</span>
-                <span className="text-zinc-300 group-hover:text-white font-semibold transition-colors">{explanationMs.toFixed(1)} ms</span>
               </div>
               <div className="group hover:bg-white/[0.03] p-1.5 rounded-lg transition-colors">
                 <span className="text-zinc-500 group-hover:text-zinc-300 block text-[9px] uppercase transition-colors">End-to-End</span>

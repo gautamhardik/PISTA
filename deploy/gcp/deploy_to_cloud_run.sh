@@ -32,7 +32,7 @@ gcloud run deploy "$SERVICE_NAME" \
     --allow-unauthenticated \
     --memory 2Gi \
     --cpu 2 \
-    --set-env-vars "PROJECT_NAME=PISTA Transaction Intelligence API,VERSION=1.0.0,API_V1_PREFIX=/api/v1" \
+    --set-env-vars "PROJECT_NAME=PISTA Transaction Intelligence API,VERSION=1.0.0,API_V1_PREFIX=/api/v1,PISTA_API_KEY=${PISTA_API_KEY:?Set PISTA_API_KEY: the service is public, so the API key is mandatory},ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}" \
     --quiet
 
 # 4. Retrieve Public Endpoint URL

@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # 1. PostgreSQL Database Service
   postgres:
@@ -9,9 +7,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pista_db}
       POSTGRES_USER: ${POSTGRES_USER:-pista_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pista_secure_password}
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -34,10 +30,12 @@ services:
       - PROJECT_NAME=PISTA Transaction Intelligence API
       - VERSION=1.0.0
       - API_V1_PREFIX=/api/v1
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-pista_user}:${POSTGRES_PASSWORD:-pista_secure_password}@postgres:5432/${POSTGRES_DB:-pista_db}
-      - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID:-rzp_test_placeholder}
-      - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET:-placeholder_secret}
-      - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET:-placeholder_webhook_secret}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-pista_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pista_db}
+      - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID:-}
+      - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET:-}
+      - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET:-}
+      - PISTA_API_KEY=${PISTA_API_KEY:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000}
     ports:
       - "8000:8000"
     depends_on:

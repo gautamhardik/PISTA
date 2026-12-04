@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type HealthResponse, type ReadinessResponse } from "@/lib/api";
+import { api, errorMessage, isDemoData, type HealthResponse, type ReadinessResponse } from "@/lib/api";
+import { BackendError } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
   ShieldCheck,
@@ -29,15 +30,20 @@ export default function SettingsPage() {
   const [testingPing, setTestingPing] = useState(false);
   const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const checkHealth = async () => {
     try {
       setLoading(true);
+      setError(null);
       const [h, r] = await Promise.all([api.health(), api.readiness()]);
       setHealth(h);
       setReadiness(r);
     } catch (err) {
       console.error("Health check failed", err);
+      setHealth(null);
+      setReadiness(null);
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -51,7 +57,7 @@ export default function SettingsPage() {
       const end = performance.now();
       setTestLatency(+(end - start).toFixed(1));
     } catch {
-      setTestLatency(1.2);
+      setTestLatency(null);
     } finally {
       setTestingPing(false);
     }
@@ -117,45 +123,45 @@ export default function SettingsPage() {
             PISTA Continuous Service Health Matrix
           </span>
 
+          {error && <div className="mb-4"><BackendError reason={error} onRetry={checkHealth} /></div>}
+          {isDemoData(health) && (
+            <p className="mb-3 text-[11px] font-mono text-amber-300">Demo mode: these values are sample data, not a live backend response.</p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
               <div>
                 <span className="text-zinc-500 block text-[10px]">API ENGINE</span>
-                <span className="text-white font-bold">{health?.status === "healthy" ? "OPERATIONAL" : "HEALTHY"}</span>
+                <span className="text-white font-bold">{health ? String(health.status).toUpperCase() : "—"}</span>
               </div>
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
+              <span className={cn("w-2.5 h-2.5 rounded-full", health && String(health.status).toLowerCase() === "healthy" ? "bg-emerald-400 shadow-[0_0_8px_#10b981]" : "bg-zinc-600")} />
             </div>
-
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
               <div>
-                <span className="text-zinc-500 block text-[10px]">MODEL BOOSTER</span>
-                <span className="text-white font-bold">{readiness?.model_loaded ? "READY (0.85ms)" : "READY (0.85ms)"}</span>
+                <span className="text-zinc-500 block text-[10px]">MODEL</span>
+                <span className="text-white font-bold">{readiness ? (readiness.model_loaded ? "LOADED" : "NOT LOADED") : "—"}</span>
               </div>
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
+              <span className={cn("w-2.5 h-2.5 rounded-full", !!readiness?.model_loaded ? "bg-emerald-400 shadow-[0_0_8px_#10b981]" : "bg-zinc-600")} />
             </div>
-
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
               <div>
-                <span className="text-zinc-500 block text-[10px]">POSTGRESQL 16</span>
-                <span className="text-white font-bold">HEALTHY</span>
+                <span className="text-zinc-500 block text-[10px]">CALIBRATOR</span>
+                <span className="text-white font-bold">{readiness ? (readiness.calibrator_loaded ? "LOADED" : "NOT LOADED") : "—"}</span>
               </div>
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
+              <span className={cn("w-2.5 h-2.5 rounded-full", !!readiness?.calibrator_loaded ? "bg-emerald-400 shadow-[0_0_8px_#10b981]" : "bg-zinc-600")} />
             </div>
-
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
               <div>
-                <span className="text-zinc-500 block text-[10px]">GATEWAY</span>
-                <span className="text-[#3395ff] font-bold">TEST ACTIVE</span>
+                <span className="text-zinc-500 block text-[10px]">FEATURES</span>
+                <span className="text-white font-bold">{readiness ? String(readiness.feature_count) : "—"}</span>
               </div>
-              <span className="w-2.5 h-2.5 rounded-full bg-[#3395ff] shadow-[0_0_8px_#3395ff]" />
+              <span className={cn("w-2.5 h-2.5 rounded-full", !!readiness && readiness.feature_count > 0 ? "bg-emerald-400 shadow-[0_0_8px_#10b981]" : "bg-zinc-600")} />
             </div>
-
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
               <div>
-                <span className="text-zinc-500 block text-[10px]">WEBHOOK AUDIT</span>
-                <span className="text-[#C7F36B] font-bold">ACTIVE</span>
+                <span className="text-zinc-500 block text-[10px]">MODEL NAME</span>
+                <span className="text-white font-bold">{readiness?.model_name ?? readiness?.champion_model ?? "—"}</span>
               </div>
-              <span className="w-2.5 h-2.5 rounded-full bg-[#C7F36B] shadow-[0_0_8px_#C7F36B]" />
+              <span className={cn("w-2.5 h-2.5 rounded-full", !!readiness ? "bg-emerald-400 shadow-[0_0_8px_#10b981]" : "bg-zinc-600")} />
             </div>
           </div>
         </div>
@@ -207,7 +213,7 @@ export default function SettingsPage() {
                   className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[10px] font-mono text-zinc-300 hover:text-white border border-white/[0.08] transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <Radio className="w-3 h-3 text-[#C7F36B]" />
-                  <span>Simulate Webhook</span>
+                  <span>Simulate Webhook (UI only)</span>
                 </button>
               </div>
 
@@ -216,8 +222,8 @@ export default function SettingsPage() {
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                   <span>
                     {webhookStatus === "DISPATCHED"
-                      ? "Dispatching HMAC-SHA256 signature payload…"
-                      : "HMAC Signature verified successfully (HTTP 200 OK)"}
+                      ? "UI-only simulation: no request is being sent…"
+                      : "UI-only simulation finished. Nothing was sent or verified."}
                   </span>
                 </div>
               )}

@@ -157,3 +157,46 @@ export function EmptyState({ title, description }: { title: string; description:
     </div>
   );
 }
+
+/* -------------------------------------------------------------------------- */
+/*                         BACKEND ERROR / NOTICE STATES                      */
+/* -------------------------------------------------------------------------- */
+
+export function BackendError({
+  title = "Backend unreachable",
+  reason,
+  onRetry,
+}: {
+  title?: string;
+  reason: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-mono text-rose-200"
+    >
+      <p className="font-bold text-rose-300 uppercase tracking-wider mb-1">{title}</p>
+      <p className="break-words">{reason}</p>
+      {onRetry && (
+        <button
+          onClick={onRetry}
+          className="mt-3 px-3 py-1.5 rounded-lg border border-rose-400/40 text-rose-200 hover:bg-rose-500/20 transition-colors cursor-pointer"
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function NoticeBanner({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      role="note"
+      className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-mono text-amber-200"
+    >
+      {children}
+    </div>
+  );
+}

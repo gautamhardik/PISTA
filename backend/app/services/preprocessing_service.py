@@ -7,8 +7,13 @@ from app.services.model_service import model_service
 class PreprocessingService:
     def transform_transaction(self, txn: TransactionInput) -> pd.DataFrame:
         """
-        Transforms raw transaction input into exact 492-feature representation
-        matching the training pipeline in Notebook 2 using vectorized single-pass dictionary assembly.
+        Builds the 492-column model input row from a transaction.
+
+        Known limitation: this does NOT reproduce the training feature pipeline. Per-card
+        history statistics are fixed constants and the rolling sums equal the current amount,
+        because no per-card history store exists at serving time, and the categorical encoders
+        used in training were not saved. Scores are therefore produced under training-serving
+        skew and the validation metrics do not describe this path.
         """
         data = txn.model_dump()
         additional = data.pop("additional_features", {}) or {}
@@ -34,7 +39,7 @@ class PreprocessingService:
         dev = str(data.get("DeviceType") or "unknown")
         both_emails = int((p_email != "missing") and (r_email != "missing"))
 
-        # Historical spending reference constants (derived from IEEE-CIS training cohort medians)
+        # Fixed stand-ins for per-card history statistics (see the limitation in the docstring)
         hist_mean = 135.0
         hist_std = 230.0
         zscore = float((amt - hist_mean) / hist_std) if amt > 0 else 0.0
@@ -78,13 +83,8 @@ class PreprocessingService:
             "fe_inter_amt_x_prod_c": float(amt_log1p * int(prod == "C")),
         }
 
-        # If manually entered amount is exceptionally high or novel, populate baseline counters
-        if amt >= 500.0 and "V258" not in data:
-            features["V258"] = min(1.0 + (amt / 2000.0), 10.0)
-        if amt >= 1000.0 and "C13" not in data:
-            features["C13"] = min(2.0 + (amt / 1000.0), 30.0)
-
-        # Merge raw features into dictionary
+        # Merge raw features into dictionary. Features the caller did not send stay missing (NaN):
+        # nothing is invented from the amount.
         features.update(data)
 
         # 3. Vectorized single-pass array creation in exact 492 feature order

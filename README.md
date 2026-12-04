@@ -13,7 +13,7 @@
 [![GitLab Duo Agent](https://img.shields.io/badge/GitLab_Duo-Supervised_Autonomy-E24329.svg?style=for-the-badge&logo=gitlab&logoColor=white)](.gitlab/duo/)
 [![Google Cloud Run](https://img.shields.io/badge/Google_Cloud_Run-Configured_(+0.2_Bonus)-4285F4.svg?style=for-the-badge&logo=googlecloud&logoColor=white)](deploy/gcp/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
-[![Tests Passing](https://img.shields.io/badge/Test_Suite-12%2F12_Passing_100%25-10B981.svg?style=for-the-badge&logo=pytest&logoColor=white)](https://gitlab.com/gautamhardik/pista-devsecops-autopilot/-/pipelines)
+[![CI](https://github.com/gautamhardik/PISTA/actions/workflows/ci.yml/badge.svg)](https://github.com/gautamhardik/PISTA/actions/workflows/ci.yml)
 
 <br/>
 
@@ -25,9 +25,9 @@
 > * **Commercial Problem**: Real-time checkout fraud prevention under extreme class imbalance (3.5% base fraud rate) without adding latency or false declines.
 > * **Benchmark Dataset**: IEEE-CIS Fraud Detection (590,540 real-world transactions with chronological out-of-time validation).
 > * **Production Model**: `PISTA LightGBM Risk Engine` (Tuned LightGBM + Isotonic Probability Calibrator).
-> * **Feature Space**: **492 engineered dimensions** spanning 10 causal feature families (spending deviations, velocity bursts, composite cards).
-> * **Primary Optimization Metric**: **PR-AUC = 0.5450** on held-out validation cohort of 118,534 transactions (vs. ROC-AUC = 0.9130).
-> * **Calibration Quality**: **Brier Score = 0.0234** via Isotonic Regression (guaranteeing reliable posterior probabilities).
+> * **Feature Space**: **492 model features**: 61 engineered across 10 feature families plus the raw IEEE-CIS columns (see `output/reports/notebook2_summary.json`).
+> * **Primary Optimization Metric**: **PR-AUC = 0.5450** on the chronological validation split of 118,534 transactions (ROC-AUC = 0.9130). This split was also used for early stopping, threshold choice and calibration, so the figures are optimistic; there is no separate untouched test set.
+> * **Calibration**: Isotonic Regression, **Brier Score = 0.0234** measured on the same data the calibrator was fit on (in-sample).
 > * **Inference Latency**: Booster Inference **< 1.0 ms** | Full API with local TreeSHAP attribution **~35–45 ms**.
 > * **Operational Policy**: Tri-State Operational Routing ($\tau_{\text{review}} = 0.25$, $\tau_{\text{block}} = 0.75$).
 > * **Gateway Verification**: Razorpay Standard Checkout Test Mode with raw-byte HMAC-SHA256 signature verification & idempotent webhook store.
@@ -69,10 +69,10 @@
 ## 1. Demo & Master Pitch Videos
 
 ### 🚀 GitLab Transcend Hackathon 2026: Official Launch & Demo Video (3m 05s)
-* **Master Video File**: [`output/PISTA_DevSecOps_Autopilot_Launch_Demo.mp4`](output/PISTA_DevSecOps_Autopilot_Launch_Demo.mp4)
+* **Video file**: not included in the repository (`output/*.mp4` is gitignored).
 * **Specifications**: Broadcast 1080p (1920×1080) Progressive @ 30 FPS, studio neural voiceover (`en-US-ChristopherNeural`), ambient electronic synthesizer score, synchronized lower-third captions, and complete 9-stage DevSecOps traversal.
 * **Production Blueprint & Teleprompter Script**: [LAUNCH_VIDEO_MASTERPIECE.md](LAUNCH_VIDEO_MASTERPIECE.md)
-* **Scope**: 9-stage DevSecOps lifecycle $\rightarrow$ Razorpay HMAC signature regression $\rightarrow$ GitLab CI failure $\rightarrow$ GitLab Duo Agent custom flow & MCP server $\rightarrow$ 1.4s surgical diff $\rightarrow$ 12/12 verified tests $\rightarrow$ Google Cloud Run staging deployment $\rightarrow$ Supervised human approval gate.
+* **Scope**: 9-stage DevSecOps lifecycle $\rightarrow$ Razorpay HMAC signature regression $\rightarrow$ GitLab CI failure $\rightarrow$ GitLab Duo Agent custom flow & MCP server $\rightarrow$ scripted fix $\rightarrow$ test re-run $\rightarrow$ manual approval gate. The agent walkthrough in `scripts/duo_agent_demo.py` is a scripted demonstration: it injects a known bug and restores the original file.
 
 ![PISTA Overview Hero](images/01_hero_overview.png)
 
@@ -94,7 +94,7 @@ graph LR
     F -->|P < 0.25| G[APPROVE: Frictionless Clearance]
     F -->|0.25 <= P < 0.75| H[REVIEW: Forensic Case Queue]
     F -->|P >= 0.75| I[BLOCK: Immediate Rejection]
-    G & H & I --> J[(PostgreSQL 16 Persistence)]
+    G & H & I --> J[(SQL Persistence: SQLite or PostgreSQL)]
 ```
 
 ---
@@ -121,7 +121,7 @@ PISTA resolves all four with **Isotonic Probability Calibration**, **exact local
 | **Probability Truth** | Uncalibrated Sigmoid Logits | **Isotonic Calibration ($Brier = 0.0234$)** | Guarantees risk scores reflect genuine empirical fraud rates. |
 | **Explainability** | Global Feature Importance | **Real-Time Local TreeSHAP** | Isolates the top positive/negative risk drivers for every transaction. |
 | **Decision Policy** | Binary Cutoff ($0.50$) | **Tri-State Routing ($\tau_1 = 0.25, \tau_2 = 0.75$)** | Separates frictionless checkouts from cases needing analyst triage. |
-| **Auditability** | In-Memory Logs | **PostgreSQL Immutable Audit Trail** | Full enterprise regulatory compliance with actor timestamps. |
+| **Auditability** | In-Memory Logs | **Database Audit Trail** | Each status change is recorded with a timestamp and a self-declared actor label. |
 | **Payment Gateway** | Synthetic Mock Payload | **Razorpay Live Modal + Raw-Byte HMAC** | Cryptographically validates payment authenticity before scoring. |
 | **Chargeback Defense**| Manual Spreadsheet Triage | **Automated Dispute Dossier Generator** | Cuts bank representation turnaround from hours to seconds. |
 
@@ -160,7 +160,7 @@ flowchart TD
         PolicyEngine["Tri-State Policy Routing Engine"]
     end
 
-    subgraph Data["Persistence Layer (PostgreSQL 16 Alpine)"]
+    subgraph Data["Persistence Layer (SQLite default, PostgreSQL via DATABASE_URL)"]
         DB_Tx["transactions (UUID, payload, latencies)"]
         DB_Risk["risk_assessments (probabilities, SHAP factors)"]
         DB_Cases["cases (triage state, resolution notes)"]
@@ -183,7 +183,7 @@ sequenceDiagram
     participant API as FastAPI Backend
     participant RZP as Razorpay Gateway
     participant ML as PISTA ML Engine
-    participant DB as PostgreSQL 16
+    participant DB as Database
 
     Customer->>UI: Selects Transaction & Clicks Pay
     UI->>API: POST /api/v1/payments/razorpay/order
@@ -212,7 +212,7 @@ sequenceDiagram
 3. **492-D Vectorization**: Single-pass vectorizer maps raw features into normalized numeric and categorical tensors with median fallback.
 4. **Production Model Inference**: LightGBM Risk Engine scores the 492-D vector in $< 1.0\text{ ms}$.
 5. **Probability Calibration**: Isotonic regression maps the raw boosting logit into a true posterior probability $P(\text{Fraud} = 1 | X)$.
-6. **TreeSHAP Decomposition**: Pre-initialized TreeExplainer calculates exact local Shapley values, extracting top risk amplifiers and trust mitigators.
+6. **TreeSHAP Decomposition**: LightGBM `pred_contrib` computes local TreeSHAP values, extracting top risk amplifiers and trust mitigators.
 7. **Tri-State Policy Routing**:
    - $P < 0.25 \rightarrow \mathbf{APPROVE}$ (instant checkout clearance).
    - $0.25 \le P < 0.75 \rightarrow \mathbf{REVIEW}$ (automatically ingested into PostgreSQL investigation queue).
@@ -226,7 +226,7 @@ sequenceDiagram
 
 ### Dataset: IEEE-CIS Fraud Detection Benchmark
 * **Total Records**: 590,540 real-world e-commerce transactions.
-* **Dimensionality**: 394 raw columns expanded to **492 engineered features**.
+* **Dimensionality**: **492 model features** (61 engineered, the rest raw IEEE-CIS columns).
 * **Validation Strategy**: **Chronological out-of-time validation split** (training on earlier months, evaluating on the final 118,534 transactions to strictly prevent temporal leakage).
 
 ```bash
@@ -278,23 +278,32 @@ jupyter nbconvert --to notebook --execute Notebooks/05_model_explainability_and_
 
 ---
 
-## 9. Model Benchmarks & SLA Trade-offs
+## 9. Model Benchmarks
 
-### Held-Out Validation Cohort (118,534 Transactions)
+### Validation Split (118,534 Transactions)
 
-| Candidate Model | PR-AUC (Primary) | ROC-AUC | Brier Score | Inference SLA | Operational Status |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **PISTA LightGBM Risk Engine** | **0.5450** | **0.9130** | **0.0234** | **< 1.0 ms** | 🟢 **PRODUCTION ACTIVE** |
-| Heterogeneous Stacked Blend | 0.5413 | 0.9151 | 0.0238 | 4.20 ms | ⚪ Benchmark Baseline Model |
-| Tuned XGBoost Booster | 0.5382 | 0.9084 | 0.0241 | 2.80 ms | ⚪ Evaluated |
-| CatBoost Classifier | 0.5310 | 0.9022 | 0.0249 | 5.10 ms | ⚪ Evaluated |
-| Random Forest Baseline | 0.4620 | 0.8640 | 0.0285 | 12.5 ms | ⚪ Baseline |
-| Logistic Regression | 0.2840 | 0.7720 | 0.0332 | 0.40 ms | ⚪ Linear Baseline |
+Source: `output/reports/baseline_model_metrics.csv` (Notebook 3).
+
+| Candidate Model | PR-AUC (Primary) | ROC-AUC | F1 at 0.5 | Status |
+| :--- | :---: | :---: | :---: | :---: |
+| **LightGBM (tuned)** | **0.5450** | 0.9130 | 0.3854 | Served by the API |
+| Ensemble blend (LightGBM + XGBoost + CatBoost) | 0.5413 | **0.9151** | 0.3844 | Not served |
+| XGBoost (tuned) | 0.5340 | 0.9129 | 0.3867 | Evaluated |
+| CatBoost | 0.4926 | 0.9039 | 0.3069 | Evaluated |
+| Random Forest | 0.4588 | 0.8852 | 0.3183 | Baseline |
+| Logistic Regression | 0.1677 | 0.7869 | 0.1585 | Baseline |
+| Majority class | 0.0344 | 0.5000 | 0.0000 | Reference |
+
+Caveats on this table:
+* The baselines are not like-for-like: Logistic Regression was trained on 50 features, Random Forest on 60, CatBoost on 150, and LightGBM on all 492.
+* "Tuned" means hand-set hyperparameters with one seed; no search was run.
+* All models were compared on the same validation split that was used for early stopping, so the ranking is optimistic for the selected model.
+* Per-model Brier scores and inference times were not measured and are not reported.
 
 ### 📐 Optimization Metric Formulation:
 $$\text{PR-AUC} = \int_0^1 P(R) \, dR = \sum_{k=1}^K P(k) \cdot \Delta R(k)$$
 
-> **💡 The Production SLA Decision**: While the 3-model blend achieved a marginal +0.0021 in ROC-AUC, its **4.20 ms** inference time tripled latency. LightGBM delivered the highest **PR-AUC (0.5450)** in **< 1.0 ms**, making it the clear choice for synchronous online checkout SLAs.
+> **Model choice**: LightGBM has the highest PR-AUC of the candidates and needs only one model at serving time. The blend's ROC-AUC is 0.0021 higher, which is within what a single split can distinguish.
 
 ---
 
@@ -304,7 +313,7 @@ $$\text{PR-AUC} = \int_0^1 P(R) \, dR = \sum_{k=1}^K P(k) \cdot \Delta R(k)$$
 Raw boosting logits optimize ranking rather than posterior probabilities. PISTA passes scores through an Isotonic Calibrator:
 $$\min \sum_{i=1}^N \left( y_i - \hat{p}_i \right)^2 \quad \text{subject to } \hat{p}_i \ge \hat{p}_j \text{ whenever } s_i \ge s_j$$
 $$\text{Brier Score} = \frac{1}{N} \sum_{t=1}^N \left( f_t - o_t \right)^2 = 0.0234$$
-This reduced the **Brier Score to 0.0234**, ensuring an 82% risk score corresponds to an empirical 82% fraud likelihood.
+The Brier score after calibration is **0.0234**. The calibrator was fit and scored on the same validation data, so this is an in-sample figure; calibration on unseen data has not been measured.
 
 ### Real-Time TreeSHAP Attribution
 TreeSHAP computes exact local additive attributions ($f(x) = \phi_0 + \sum_{i=1}^M \phi_i$) to isolate:
@@ -343,8 +352,8 @@ Dual-context analytics comparing 118,534 validation cohort metrics against live 
 
 ---
 
-### 04. Case Investigation Studio & Immutable Audit Trail
-Persistent PostgreSQL triage queue allowing analysts to review SHAP vectors and record audit actions.
+### 04. Case Investigation Studio & Audit Trail
+Persistent triage queue allowing analysts to review SHAP vectors and record audit actions.
 ![Investigation Cases](images/05_investigation_cases.png)
 
 ---
@@ -365,7 +374,10 @@ Runtime container probes, cryptographic invariants, and database connection moni
 
 * **Server-Side API Secrets**: Gateway credentials and webhook secrets never leak to the client bundle.
 * **Raw-Byte HMAC-SHA256 Verification**: Payment signatures are verified using immutable raw request bytes before JSON deserialization.
-* **Webhook Idempotency**: All webhook events are deduplicated against the `webhook_events` PostgreSQL store.
+* **Webhook Idempotency**: Webhook events are deduplicated by a unique constraint on `webhook_events.event_id`.
+* **No default secrets**: With Razorpay secrets unset, signature checks fail and the payment endpoints answer 503.
+* **API key**: When `PISTA_API_KEY` is set, `/api/v1` requires an `X-API-Key` header. This is one shared key, not user authentication; there are no user accounts or roles.
+* **CORS**: Only the origins listed in `ALLOWED_ORIGINS` are allowed.
 * **Parameterized ORM Queries**: All database operations use SQLAlchemy 2.0 parameterized queries to prevent SQL injection.
 
 ---
@@ -393,47 +405,76 @@ curl -X POST http://localhost:8000/api/v1/predict \
 ```
 
 #### JSON Response:
+Real output of the request `{"TransactionAmt": 150.0, "ProductCD": "W", "card1": 13926, "card4": "visa", "card6": "credit", "P_emaildomain": "gmail.com"}` against this repository's model (`top_factors` truncated to two entries; ids and latencies vary per call):
 ```json
 {
-  "transaction_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-  "raw_score": 0.8842,
-  "calibrated_risk_score": 82.0,
-  "decision": "BLOCK",
-  "policy_thresholds": {
-    "review_threshold": 0.25,
-    "block_threshold": 0.75
+  "transaction_id": "4e2928ddf6ef4574",
+  "model": {
+    "name": "PISTA-Tuned-LightGBM-Champion",
+    "version": "1.0.0",
+    "framework": "LightGBM",
+    "role": "PRODUCTION_ACTIVE"
   },
-  "shap_factors": {
-    "top_risk_drivers": [
-      {"feature": "card1_addr1_10m_burst_count", "impact": "+0.342", "description": "Extreme velocity burst"},
-      {"feature": "domain_mismatch_flag", "impact": "+0.185", "description": "High-risk email domain"}
-    ],
-    "top_trust_mitigators": [
-      {"feature": "card_tenure_days", "impact": "-0.082", "description": "Known cardholder tenure"}
+  "risk": {
+    "raw_probability": 0.6946,
+    "calibrated_probability": 0.1007,
+    "risk_score": 10.07,
+    "risk_level": "LOW"
+  },
+  "decision": {
+    "decision": "LEGITIMATE",
+    "action": "APPROVE",
+    "policy_rule": "Calibrated probability < 0.25 (Auto-Approval)"
+  },
+  "explanation": {
+    "summary": "Transaction verified as legitimate with normal behavioral patterns.",
+    "top_factors": [
+      {
+        "feature": "Multi-Day Velocity Accumulator (C14 Counter)",
+        "impact": "HIGH",
+        "shap_value": 0.5472,
+        "feature_value": "None"
+      },
+      {
+        "feature": "Elevated Historical Transaction Velocity (C13 Counter)",
+        "impact": "HIGH",
+        "shap_value": 0.428,
+        "feature_value": "None"
+      }
     ]
   },
-  "latencies_ms": {
-    "preprocessing_ms": 1.2,
-    "booster_inference_ms": 0.84,
-    "shap_attribution_ms": 32.4,
-    "db_persistence_ms": 4.1,
-    "total_api_ms": 38.54
+  "telemetry": {
+    "inference_latency_ms": 20.65,
+    "total_latency_ms": 52.94
+  },
+  "velocity": {
+    "card_addr_10m_burst_count": 1.0,
+    "card_addr_1h_spending_sum": 150.0,
+    "card_addr_historical_mean": 150.0,
+    "spending_z_score": 0.0,
+    "is_velocity_anomalous": false
   }
 }
 ```
 
 ### 📋 Full Endpoint Catalog:
-| Method | Endpoint | Description | Latency SLA |
-| :--- | :--- | :--- | :---: |
-| `POST` | `/api/v1/predict` | Single-pass 492-D vectorization, LightGBM inference, calibration, and TreeSHAP. | **< 45 ms** |
-| `POST` | `/api/v1/payments/razorpay/order` | Creates an authentic Razorpay Test Mode order. | **< 25 ms** |
-| `POST` | `/api/v1/payments/razorpay/verify` | Validates HMAC-SHA256 raw signature and evaluates risk. | **< 50 ms** |
-| `GET` | `/api/v1/cases` | Retrieves triage cases from PostgreSQL with filtering. | **< 15 ms** |
-| `PATCH`| `/api/v1/cases/{case_id}/status` | Updates case state and writes an immutable audit record. | **< 20 ms** |
-| `GET` | `/api/v1/cases/{case_id}/audit` | Retrieves chronological audit event history for a case. | **< 15 ms** |
-| `GET` | `/api/v1/analytics/summary` | Returns offline 118K validation cohort benchmark metrics. | **< 10 ms** |
-| `GET` | `/api/v1/analytics/live` | Returns live operational telemetry (P50/P95 latencies, counts). | **< 15 ms** |
-| `GET` | `/health`, `/readiness` | Probes container liveness and ML model memory load status. | **< 5 ms** |
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/predict` | Builds the 492-column row, runs LightGBM, calibration and feature attributions. `?fast_mode=true` skips attributions. 503 if no model is loaded. |
+| `POST` | `/api/v1/predict/batch` | Scores up to 500 transactions in order. |
+| `POST` | `/api/v1/payments/razorpay/order` | Creates a Razorpay Test Mode order. |
+| `POST` | `/api/v1/payments/razorpay/verify` | Verifies the checkout signature, checks the payment against the order with Razorpay, scores it once (409 on replay). |
+| `POST` | `/api/v1/payments/razorpay/webhook` | Verifies the webhook signature on raw bytes and deduplicates events. |
+| `GET` | `/api/v1/cases` | Lists the 50 most recent cases. |
+| `PATCH`| `/api/v1/cases/{case_id}/status` | Changes case state along the allowed transitions and writes an audit record. |
+| `GET` | `/api/v1/cases/{case_id}/audit` | Audit event history for a case. |
+| `GET` | `/api/v1/analytics/summary` | Offline per-band counts on the validation split, read from the report CSV. |
+| `GET` | `/api/v1/analytics/live` | Counts and latency percentiles computed from recorded transactions (`today`, `7d`, `30d`). Zeros and nulls when there is no data. |
+| `GET` | `/api/v1/analytics/drift` | PSI of recent risk scores against the validation band shares (needs 30+ samples). |
+| `GET` | `/health` | Liveness. |
+| `GET` | `/readiness`, `/api/v1/health` | 200 when the model is loaded, 503 otherwise. |
+
+No latency SLA is asserted by tests. `backend/tests/load_test_benchmark.py` prints measured percentiles for your machine.
 
 ---
 
@@ -442,10 +483,10 @@ curl -X POST http://localhost:8000/api/v1/predict \
 | Layer | Technology | Key Role in PISTA |
 | :--- | :--- | :--- |
 | **Frontend UI** | Next.js 16 (App Router), React 19, Tailwind CSS 4, Recharts, Framer Motion | High-performance spatial transaction intelligence interface |
-| **Backend REST** | FastAPI 0.115, Pydantic v2, Uvicorn, Python 3.13 | Asynchronous REST service engine with OpenAPI docs |
+| **Backend REST** | FastAPI 0.115, Pydantic v2, Uvicorn, Python 3.11/3.12 | Asynchronous REST service engine with OpenAPI docs |
 | **Machine Learning**| LightGBM, Scikit-Learn (Isotonic), TreeSHAP | Sub-millisecond scoring, calibration, and local explainability |
 | **Data Processing** | Polars, NumPy, Pandas, PyArrow | Fast feature store transformations and parquet serialization |
-| **Database** | PostgreSQL 16 Alpine, SQLAlchemy 2.0 | Persistent transactional store and immutable case audit logging |
+| **Database** | SQLAlchemy 2.0; SQLite by default, PostgreSQL 16 in Docker Compose | Transactions, cases and case audit log |
 | **Payment Gateway** | Razorpay Gateway (Test Mode) | Live modal checkout integration and HMAC verification |
 | **Containerization**| Docker, Docker Compose | Orchestration for multi-container production deployments |
 
@@ -458,13 +499,17 @@ Copy `.env.example` to `.env` in the root directory:
 cp .env.example .env
 ```
 
-| Variable | Default / Format | Description |
+| Variable | Default | Description |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | `postgresql+asyncpg://pista_user:pista_password@localhost:5432/pista_db` | PostgreSQL Async Connection String |
-| `RAZORPAY_KEY_ID` | `rzp_test_YourKeyHere` | Razorpay Test Mode API Key |
-| `RAZORPAY_KEY_SECRET` | `YourSecretHere` | Razorpay Key Secret (Server-Side Only) |
-| `ENVIRONMENT` | `production` | Environment mode (`development` / `production`) |
-| `LOG_LEVEL` | `INFO` | Logging verbosity (`DEBUG`, `INFO`, `WARNING`) |
+| `DATABASE_URL` | `sqlite:///./riskguard_production.db` | SQLAlchemy URL. SQLite by default; `postgresql://user:pass@host:5432/db` for PostgreSQL (synchronous psycopg2 driver). |
+| `RAZORPAY_KEY_ID` | empty | Razorpay Test Mode key id. Empty disables the payment endpoints (503). |
+| `RAZORPAY_KEY_SECRET` | empty | Razorpay key secret (server-side only). |
+| `RAZORPAY_WEBHOOK_SECRET` | empty | Secret for webhook signatures. |
+| `PISTA_API_KEY` | empty | When set, `/api/v1` requires the `X-API-Key` header. Empty leaves the API open (local development only). |
+| `ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated CORS origins. |
+| `RAZORPAY_ALLOW_CLIENT_OVERRIDES` | `false` | Demo only: lets the checkout client override amount, card id and model features. |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend URL used by the frontend. |
+| `NEXT_PUBLIC_DEMO_MODE` | unset | `true` makes the frontend show labelled sample data when the backend is unreachable. |
 
 ---
 
@@ -484,10 +529,13 @@ run.bat
 git clone https://github.com/gautamhardik/PISTA.git
 cd PISTA
 
-# 2. Build and launch all 3 production containers (PostgreSQL + Backend + Frontend)
+# 2. Create .env and set POSTGRES_PASSWORD (compose refuses to start without it)
+cp .env.example .env
+
+# 3. Build and launch the 3 containers (PostgreSQL + Backend + Frontend)
 docker compose up --build -d
 
-# 3. Verify container health status
+# 4. Verify container health status
 docker compose ps
 ```
 
@@ -496,7 +544,7 @@ docker compose ps
 | **Frontend UI** | `http://localhost:3000` | Complete PISTA Web Interface |
 | **Backend API** | `http://localhost:8000/docs` | Interactive Swagger API Explorer |
 | **Health Check**| `http://localhost:8000/health` | Backend Liveness Probe |
-| **PostgreSQL** | `localhost:5432` | `pista_db` (user: `pista_user`) |
+| **PostgreSQL** | not published to the host | `pista_db`, reachable only inside the compose network |
 
 ---
 
@@ -515,7 +563,6 @@ docker compose ps
 ```text
 PISTA/
 ├── README.md                          # Master 10/10 documentation & system blueprint
-├── build_master_final_pitch.py        # Automated 10/10 master pitch video generation pipeline
 ├── run.bat                            # 1-Click Windows launcher (Auto-opens browser)
 ├── run.ps1                            # 1-Click PowerShell launcher with job management
 ├── run.sh                             # 1-Click Bash launcher for Linux / macOS
@@ -544,7 +591,6 @@ PISTA/
 │   └── Dockerfile
 │
 ├── output/                            # Master deliverables
-│   └── PISTA_Master_Pitch_Demo.mp4    # 🌟 Final Master Pitch Video (5m 33s)
 │
 ├── images/                            # Documentation & UI showcase assets
 └── Data/                              # Dataset storage (raw, processed, features)
@@ -560,30 +606,32 @@ cd backend
 pytest tests/ -v
 ```
 
-```text
-tests/test_api.py::test_health_endpoint PASSED                         [  8%]
-tests/test_api.py::test_readiness_endpoint PASSED                      [ 16%]
-tests/test_api.py::test_predict_valid_payload PASSED                   [ 25%]
-tests/test_api.py::test_predict_high_risk_preset PASSED                 [ 33%]
-tests/test_api.py::test_razorpay_order_creation PASSED                 [ 41%]
-tests/test_api.py::test_razorpay_hmac_verification_valid PASSED        [ 50%]
-tests/test_api.py::test_razorpay_hmac_verification_invalid PASSED      [ 58%]
-tests/test_api.py::test_case_creation_and_retrieval PASSED             [ 66%]
-tests/test_api.py::test_case_status_patch_and_audit_trail PASSED       [ 75%]
-tests/test_api.py::test_analytics_summary_benchmark PASSED             [ 83%]
-tests/test_api.py::test_analytics_live_telemetry PASSED                [ 91%]
-tests/test_api.py::test_model_lineage_metadata PASSED                  [100%]
+Result of that command on 2026-12-04 (counts per file):
 
-============================== 12 passed in 1.48s ==============================
+```text
+tests/test_api.py                           5 passed
+tests/test_hardening.py                    23 passed
+tests/test_model_consistency.py             1 passed
+tests/test_razorpay_integration.py          6 passed
+
+35 passed
 ```
 
 ---
 
-## 21. Limitations & Production Hardening
+## 21. Limitations
 
-* **Distribution Drift**: Real-world transactions from novel merchant categories are normalized using historical feature store baselines.
-* **Test Mode Gateway**: Razorpay integration runs in Test Mode; enterprise live processing requires merchant KYC activation and live key rotation.
-* **Continuous Monitoring**: Recommended production deployment includes Evidently AI or Prometheus metrics for live concept drift detection and weekly automated retraining.
+* **No untouched test set**: the validation split was used for early stopping, model selection, thresholds, calibration and reporting. All reported metrics are optimistic.
+* **In-sample calibration**: the calibrator was fit and scored on the same data.
+* **Training-serving skew**: at serving time the per-card history statistics are fixed constants, the rolling sums equal the current amount, and the categorical encoders from training were not saved. The reported metrics do not describe the scores the API returns.
+* **Policy**: on the validation split the auto-approve band contains 1,574 of 4,073 frauds (38.6%, `output/reports/risk_band_operational_summary.csv`).
+* **Notebook runs are not mutually consistent**: notebooks 3, 4 and 5 report different values for some of the same quantities, so the shipped artifacts do not all come from one run.
+* **Reproducibility**: the raw data is not in the repository and the notebook environment is not pinned.
+* **Authentication**: one optional shared API key; no user accounts. The audit trail records a self-declared actor label and is an ordinary table, not tamper-proof.
+* **Persistence**: SQLite by default; on serverless hosts the file does not persist. The schema is created with `create_all`; there are no migrations.
+* **Disputes**: the chargebacks page shows sample data only; the backend has no disputes endpoint.
+* **Gateway**: Razorpay Test Mode only. The USD/INR conversion is a fixed rate of 83.
+* **Distribution shift**: Razorpay payments carry only a few of the 492 model features, so those scores are model output under heavy missingness, not validated fraud performance.
 
 ---
 
@@ -594,15 +642,14 @@ tests/test_api.py::test_model_lineage_metadata PASSED                  [100%]
 * **Root Cause**: FastAPI's standard request parsing deserialized JSON *before* computing the HMAC hash. Key reordering and whitespace normalizations broke raw byte-level hash parity.
 * **The Solution**: Captured `await request.body()` as an immutable raw byte stream in the route before deserialization, feeding the unparsed bytes directly to `hmac.new(secret.encode(), raw_body, hashlib.sha256)`.
 
-### 💥 War Story 2: TreeSHAP Latency Bottleneck on 492 Feature Dimensions
-* **The Incident**: While the LightGBM booster scored in `< 1.0 ms`, running real-time TreeSHAP local explanations for all 492 dimensions on every incoming transaction spiked end-to-end API response times to **> 180 ms**—unacceptable for synchronous payment checkout flows.
-* **Root Cause**: Dynamically instantiating `shap.TreeExplainer` per request incurred massive memory allocation overhead, and dense matrix calculations slowed down throughput.
-* **The Solution**: Pre-initialized a singleton `TreeExplainer` during FastAPI's `lifespan` startup, fed single-row NumPy arrays, and vectorized top-$k$ impact extraction (`np.argpartition`) to slash attribution calculation down to **~35 ms**.
+### 💥 War Story 2: Feature Attribution Latency on 492 Features
+* **The Incident**: Computing per-request feature attributions was far slower than the booster's own scoring.
+* **The Solution**: Attributions are computed with LightGBM's built-in `predict(pred_contrib=True)` (TreeSHAP inside the booster) and the top five by absolute value are returned. The `shap` package is not a dependency. `?fast_mode=true` skips attributions entirely.
 
 ### 💥 War Story 3: The Overconfident Uncalibrated Boosting Score Trap
 * **The Incident**: Under 3.5% fraud incidence, standard binary cross-entropy loss produced boosting predictions that clustered heavily near 0 and 1. Raw scores between `0.60` and `0.70` represented only 15% true risk, causing massive false positive spikes and declining legitimate transactions.
 * **Root Cause**: Tree-based gradient boosting optimizes ranking (AUC), not calibrated posterior probabilities $P(Y=1|X)$.
-* **The Solution**: Embedded an **Isotonic Regression Calibrator** trained on held-out out-of-time validation folds ($Brier = 0.0234$). This transformed raw logits into mathematically sound posterior probabilities, allowing reliable tri-state routing thresholds ($\tau_{\text{review}} = 0.25$, $\tau_{\text{block}} = 0.75$).
+* **The Solution**: Embedded an **Isotonic Regression Calibrator** fit on the validation split ($Brier = 0.0234$, in-sample). Calibrated probabilities are what the tri-state routing thresholds are applied to ($\tau_{\text{review}} = 0.25$, $\tau_{\text{block}} = 0.75$).
 
 ---
 

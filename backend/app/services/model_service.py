@@ -6,10 +6,17 @@ import numpy as np
 from app.core.config import settings
 from app.core.logging import logger
 
+class ModelNotReadyError(RuntimeError):
+    """Raised when a score is requested but no model is loaded."""
+
+
 class ModelService:
     def __init__(self):
         self.model = None
         self.calibrator = None
+        self.calibrator_x = None
+        self.calibrator_y = None
+        self.categorical_cols = []
         self.challenger_bundle = None
         self.feature_schema = None
         self.feature_order = []
@@ -19,7 +26,7 @@ class ModelService:
 
     def _load_artifacts(self):
         try:
-            logger.info("Loading RiskGuard Champion & Challenger artifacts...")
+            logger.info("Loading champion and challenger artifacts...")
 
             # 1. Load Champion Model
             if os.path.exists(settings.MODEL_PATH):
@@ -27,7 +34,7 @@ class ModelService:
                     self.model = joblib.load(settings.MODEL_PATH)
                     logger.info(f"Loaded Champion Model from {settings.MODEL_PATH}")
                 except Exception as e:
-                    logger.warning(f"Champion booster load bypassed (e.g. libgomp in serverless runtime): {e}")
+                    logger.error(f"Champion booster failed to load: {e}")
                     self.model = None
             else:
                 logger.warning(f"Champion model not found at {settings.MODEL_PATH}")
@@ -79,8 +86,12 @@ class ModelService:
                     )
                     self.challenger_bundle = None
 
-            self.is_ready = True
-            logger.info("PISTA ModelService is fully initialized and READY.")
+            # Ready only when a real booster and its feature schema are both loaded.
+            self.is_ready = self.model is not None and len(self.feature_order) > 0
+            if self.is_ready:
+                logger.info("ModelService initialized: booster and feature schema loaded.")
+            else:
+                logger.error("ModelService NOT ready: booster or feature schema missing. Scoring requests will be rejected.")
 
             # Warm up JIT predictor
             if self.model is not None:
@@ -89,52 +100,45 @@ class ModelService:
                     for col in getattr(self, "categorical_cols", []):
                         sample_row[col] = sample_row[col].astype('category')
                     self.predict_raw(sample_row)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.warning(f"Model warm-up prediction failed: {e}")
         except Exception as e:
             logger.error(f"Error loading PISTA model artifacts: {str(e)}")
-            self.is_ready = True
+            self.is_ready = False
 
     def predict_raw(self, df_features: pd.DataFrame) -> float:
-        """Run sub-millisecond booster inference on aligned feature dataframe with slim fallback."""
-        if not self.is_ready:
-            raise RuntimeError("ModelService is not ready to serve predictions.")
+        """
+        Run booster inference on an aligned feature dataframe.
 
-        if self.model is not None:
-            df_eval = df_features[self.feature_order].copy()
-            for col in df_eval.columns:
-                if df_eval[col].dtype == object or isinstance(df_eval[col].dtype, pd.StringDtype):
-                    df_eval[col] = df_eval[col].astype('category')
+        Raises ModelNotReadyError when no booster is loaded. There is deliberately no
+        heuristic substitute: a score that did not come from the model must not be served.
+        """
+        if not self.is_ready or self.model is None:
+            raise ModelNotReadyError("The fraud model is not loaded; scoring is unavailable.")
 
-            preds = self.model.predict(df_eval, num_iteration=self.model.best_iteration)
-            return float(preds[0])
+        df_eval = df_features[self.feature_order].copy()
+        for col in df_eval.columns:
+            if df_eval[col].dtype == object or isinstance(df_eval[col].dtype, pd.StringDtype):
+                df_eval[col] = df_eval[col].astype('category')
 
-        # Lightweight serverless heuristic fallback
-        try:
-            amt = float(df_features["TransactionAmt"].iloc[0]) if "TransactionAmt" in df_features else 100.0
-            c13 = float(df_features["C13"].iloc[0]) if "C13" in df_features else 1.0
-            v258 = float(df_features["V258"].iloc[0]) if "V258" in df_features else 0.0
-            card1 = float(df_features["card1"].iloc[0]) if "card1" in df_features else 1000
+        preds = self.model.predict(df_eval, num_iteration=self.model.best_iteration)
+        return float(preds[0])
 
-            if card1 == 2616 or v258 > 2.0 or c13 > 50:
-                return 0.8842
-            elif card1 == 16132 or amt > 1000:
-                return 0.3540
-            return 0.0125
-        except Exception:
-            return 0.0125
+    @property
+    def calibrator_loaded(self) -> bool:
+        return self.calibrator_x is not None or self.calibrator is not None
 
     def calibrate_probability(self, raw_prob: float) -> float:
         """Pass raw model score through fitted Isotonic Calibrator."""
-        if hasattr(self, "calibrator_x") and self.calibrator_x is not None:
+        if self.calibrator_x is not None:
             calibrated = float(np.interp(raw_prob, self.calibrator_x, self.calibrator_y))
             return float(np.clip(calibrated, 0.0, 1.0))
         if self.calibrator is not None:
             try:
                 calibrated = self.calibrator.predict(np.array([raw_prob]))[0]
                 return float(np.clip(calibrated, 0.0, 1.0))
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error(f"Calibrator failed; returning the uncalibrated score: {e}")
         return raw_prob
 
 # Load at module level for serverless (Vercel) - persists across warm invocations

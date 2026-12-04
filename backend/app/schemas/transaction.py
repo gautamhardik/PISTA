@@ -13,7 +13,10 @@ class TransactionInput(BaseModel):
         }
     })
 
-    TransactionAmt: float = Field(..., description="Transaction amount in USD")
+    TransactionAmt: float = Field(
+        ..., gt=0, le=10_000_000, allow_inf_nan=False,
+        description="Transaction amount in USD (positive, finite)"
+    )
     ProductCD: Optional[str] = Field("W", description="Product code (W, C, R, H, S)")
     card1: Optional[int] = Field(None, description="Card entity identifier 1")
     card2: Optional[float] = Field(None, description="Card entity identifier 2")

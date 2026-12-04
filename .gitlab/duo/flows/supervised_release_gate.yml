@@ -40,7 +40,7 @@ steps:
       summary: |
         ### GitLab Duo Autopilot Supervised Gate Summary
         The automated DevSecOps lifecycle has completed across all 8 stages:
-        - **Verify**: 12/12 unit and integration tests passed.
+        - **Verify**: result of the `verify:test_suites` job (read it from the pipeline, do not assume).
         - **Secure**: 0 secret leaks detected; HMAC cryptographic invariants intact.
         - **Package**: Docker container images built and verified.
         - **Staging URL**: [Google Cloud Run Staging](https://pista-backend-staging-run.app)

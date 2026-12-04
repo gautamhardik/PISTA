@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type AnalyticsSummaryResponse, type LiveAnalyticsResponse } from "@/lib/api";
+import { api, errorMessage, isDemoData, type AnalyticsSummaryResponse, type LiveAnalyticsResponse } from "@/lib/api";
+import { BackendError, NoticeBanner } from "@/components/ui/primitives";
 import { ParticleField } from "@/components/visuals/ParticleField";
 import {
   ResponsiveContainer,
@@ -32,36 +33,49 @@ const PIE_TIER_COLORS = ["#f43f5e", "#f97316", "#10b981", "#f59e0b"];
 export default function AnalyticsPage() {
   const [activeTab, setActiveTab] = useState<"benchmark" | "live">("benchmark");
   const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
-  const [live, setLive] = useState<(LiveAnalyticsResponse & { p95_latency_ms?: number; mean_latency_ms?: number }) | null>(null);
+  const [live, setLive] = useState<LiveAnalyticsResponse | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<"today" | "7d" | "30d">("today");
   const [loading, setLoading] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
 
   const loadData = async (silent = false) => {
-    try {
-      if (!silent) setLoading(true);
-      const [sumRes, liveRes] = await Promise.all([
-        api.analytics(),
-        api.liveAnalytics(timeframe),
-      ]);
-      setSummary(sumRes);
-      setLive(liveRes);
-      setLastRefreshed(new Date());
-    } catch (err) {
-      console.error("Failed to load analytics", err);
-    } finally {
-      if (!silent) setLoading(false);
+    if (!silent) setLoading(true);
+    const [sumRes, liveRes] = await Promise.allSettled([
+      api.analytics(),
+      api.liveAnalytics(timeframe),
+    ]);
+    if (sumRes.status === "fulfilled") {
+      setSummary(sumRes.value);
+      setSummaryError(null);
+    } else {
+      console.error("Failed to load analytics summary", sumRes.reason);
+      setSummary(null);
+      setSummaryError(errorMessage(sumRes.reason));
     }
+    if (liveRes.status === "fulfilled") {
+      setLive(liveRes.value);
+      setLiveError(null);
+    } else {
+      console.error("Failed to load live analytics", liveRes.reason);
+      setLive(null);
+      setLiveError(errorMessage(liveRes.reason));
+    }
+    setLastRefreshed(new Date());
+    if (!silent) setLoading(false);
   };
 
   const handleExportCSV = () => {
+    if (barChartData.length === 0) return;
+    const rows = barChartData
+      .map((r) => `${r.tier},${r.fraudRate.toFixed(2)},${r.txVolume},${r.share.toFixed(2)}`)
+      .join("\n");
     const csvContent =
       "data:text/csv;charset=utf-8," +
       "Risk_Tier,Empirical_Fraud_Rate_Pct,Volume,Traffic_Share_Pct\n" +
-      "LOW,0.82,112000,94.5\n" +
-      "MEDIUM,22.4,3500,3.0\n" +
-      "HIGH,58.7,1800,1.5\n" +
-      "CRITICAL,87.35,1234,1.0\n";
+      rows +
+      "\n";
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -77,75 +91,49 @@ export default function AnalyticsPage() {
     return () => clearInterval(interval);
   }, [timeframe]);
 
-  // Transform model benchmark queues into exact visual bars
-  const barChartData = summary?.queues?.map((q) => {
-    const tier = q.risk_band.includes("CRITICAL")
-      ? "CRITICAL"
-      : q.risk_band.includes("HIGH")
-      ? "HIGH"
-      : q.risk_band.includes("REVIEW")
-      ? "MEDIUM"
-      : "LOW";
+  // Benchmark queues as returned by the API (no invented defaults).
+  type QueueRow = NonNullable<AnalyticsSummaryResponse["queues"]>[number];
+  const queues: QueueRow[] = summary?.queues ?? [];
+  const totalQueueVolume = queues.reduce((acc, q) => acc + (Number(q.tx_volume) || 0), 0);
+  const barChartData = queues.map((q) => {
+    const band = String(q.risk_band).toUpperCase();
+    const tier = band.includes("CRITICAL") ? "CRITICAL" : band.includes("HIGH") ? "HIGH" : band.includes("MEDIUM") || band.includes("REVIEW") ? "MEDIUM" : "LOW";
+    const rate =
+      typeof q.fraud_rate === "number"
+        ? q.fraud_rate * 100
+        : typeof q.empirical_fraud_rate_pct === "number"
+        ? q.empirical_fraud_rate_pct
+        : 0;
+    const volume = Number(q.tx_volume) || 0;
     return {
       tier,
-      fraudRate: q.empirical_fraud_rate_pct,
-      txVolume: q.tx_volume,
-      fraudCount: q.fraud_count,
-      share: q.traffic_share_pct,
+      fraudRate: rate,
+      txVolume: volume,
+      fraudCount: Number(q.fraud_count) || 0,
+      share: typeof q.traffic_share_pct === "number" ? q.traffic_share_pct : totalQueueVolume > 0 ? (volume / totalQueueVolume) * 100 : 0,
     };
-  }) || [
-    { tier: "LOW", fraudRate: 0.82, txVolume: 112000, share: 94.5 },
-    { tier: "MEDIUM", fraudRate: 22.4, txVolume: 3500, share: 3.0 },
-    { tier: "HIGH", fraudRate: 58.7, txVolume: 1800, share: 1.5 },
-    { tier: "CRITICAL", fraudRate: 87.35, txVolume: 1234, share: 1.0 },
-  ];
+  });
+  const totalFrauds = barChartData.reduce((acc, r) => acc + r.fraudCount, 0);
+  const lowRow = barChartData.find((r) => r.tier === "LOW");
+  const criticalRow = barChartData.find((r) => r.tier === "CRITICAL");
+  const fmtInt = (n: number) => n.toLocaleString();
+  const fmtMs = (v: number | null | undefined) => (typeof v === "number" ? `${Math.round(v)}` : "—");
 
-  // Donut chart distribution (Critical, High, Low, Medium order as in image)
-  const donutData = [
-    { name: "CRITICAL", value: 1.0, color: "#f43f5e" },
-    { name: "HIGH", value: 1.5, color: "#f97316" },
-    { name: "LOW", value: 94.5, color: "#10b981" },
-    { name: "MEDIUM", value: 3.0, color: "#f59e0b" },
-  ];
+  const donutData = barChartData.map((r) => ({ name: r.tier, value: r.share, color: RISK_TIER_COLORS[r.tier] || "#10b981" }));
 
   const liveDistributionData = [
-    { name: "Auto-Approved", value: live?.today_approved || (timeframe === "30d" ? 1280 : timeframe === "7d" ? 245 : 36), color: "#10b981" },
-    { name: "Under Review", value: live?.today_review || (timeframe === "30d" ? 132 : timeframe === "7d" ? 25 : 4), color: "#f59e0b" },
-    { name: "Blocked", value: live?.today_blocked || (timeframe === "30d" ? 48 : timeframe === "7d" ? 10 : 2), color: "#f43f5e" },
+    { name: "Auto-Approved", value: live?.today_approved ?? 0, color: "#10b981" },
+    { name: "Under Review", value: live?.today_review ?? 0, color: "#f59e0b" },
+    { name: "Blocked", value: live?.today_blocked ?? 0, color: "#f43f5e" },
   ];
+  const liveTotal = live?.today_transactions ?? 0;
 
-  const liveHourlyTrend = (live?.hourly_distribution && live.hourly_distribution.length > 0)
-    ? live.hourly_distribution.map((item) => ({
-        hour: item.hour,
-        volume: item.volume ?? item.count ?? 0,
-        p95: item.p95 ?? 55,
-      }))
-    : timeframe === "7d"
-    ? [
-        { hour: "Mon", volume: 1240, p95: 58 },
-        { hour: "Tue", volume: 1480, p95: 62 },
-        { hour: "Wed", volume: 1650, p95: 65 },
-        { hour: "Thu", volume: 1390, p95: 59 },
-        { hour: "Fri", volume: 1820, p95: 71 },
-        { hour: "Sat", volume: 1210, p95: 54 },
-        { hour: "Sun", volume: 1050, p95: 51 },
-      ]
-    : timeframe === "30d"
-    ? [
-        { hour: "W1 (D1-7)", volume: 9400, p95: 56 },
-        { hour: "W2 (D8-14)", volume: 10800, p95: 61 },
-        { hour: "W3 (D15-21)", volume: 11900, p95: 66 },
-        { hour: "W4 (D22-28)", volume: 9100, p95: 59 },
-        { hour: "W5 (D29-30)", volume: 1300, p95: 53 },
-      ]
-    : [
-        { hour: "02:00", volume: 45, p95: 48 },
-        { hour: "06:00", volume: 120, p95: 54 },
-        { hour: "10:00", volume: 380, p95: 62 },
-        { hour: "14:00", volume: 450, p95: 68 },
-        { hour: "18:00", volume: 290, p95: 61 },
-        { hour: "22:00", volume: 135, p95: 52 },
-      ];
+  const liveHourlyTrend = (live?.hourly_distribution ?? []).map((item) => ({
+    hour: item.hour,
+    volume: item.volume ?? item.count ?? 0,
+    p95: item.p95 ?? null,
+  }));
+  const hasLatencyTrend = liveHourlyTrend.some((r) => r.p95 !== null);
 
   return (
     <div className="relative min-h-screen px-8 lg:px-20 py-10 max-w-6xl mx-auto overflow-hidden bg-[#07080a] text-white">
@@ -212,39 +200,45 @@ export default function AnalyticsPage() {
         {activeTab === "benchmark" ? (
           /* TAB 1: MODEL BENCHMARK */
           <div className="space-y-6">
+            {summaryError && <BackendError reason={summaryError} onRetry={() => loadData(false)} />}
+            {isDemoData(summary) && <NoticeBanner>Demo mode: benchmark figures below are sample data.</NoticeBanner>}
+            {summary?.note && <NoticeBanner>{summary.note}</NoticeBanner>}
+            {!summaryError && !loading && queues.length === 0 && (
+              <NoticeBanner>No benchmark queue data returned.</NoticeBanner>
+            )}
             {/* Cohort Info Pill */}
             <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#0c1017] border border-white/[0.06] text-xs font-mono">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-[#3395ff] shadow-[0_0_8px_#3395ff]" />
                 <span className="text-zinc-400">Cohort:</span>
-                <span className="font-bold text-white">IEEE-CIS Strict Time-Based Held-Out Test Set</span>
+                <span className="font-bold text-white">{summary?.dataset?.name ?? summary?.source ?? "—"}</span>
               </div>
-              <span className="text-zinc-400 text-[11px]">Validation Volume: 118,534 transactions</span>
+              <span className="text-zinc-400 text-[11px]">Volume: {totalQueueVolume > 0 ? `${fmtInt(totalQueueVolume)} transactions` : "—"}</span>
             </div>
 
             {/* 4 Benchmark Metric Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 font-mono">
               <div className="p-5 rounded-2xl bg-[#0c1017] border border-white/[0.08] shadow-xl">
                 <span className="text-[10px] text-zinc-500 uppercase font-semibold">TOTAL COHORT TRAFFIC</span>
-                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">118,534</p>
-                <span className="text-[11px] text-zinc-500">Zero-leakage split</span>
+                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">{totalQueueVolume > 0 ? fmtInt(totalQueueVolume) : "—"}</p>
+                <span className="text-[11px] text-zinc-500">Sum of queue volumes</span>
               </div>
 
               <div className="p-5 rounded-2xl bg-[#0c1017] border border-white/[0.08] shadow-xl">
                 <span className="text-[10px] text-zinc-500 uppercase font-semibold">CONFIRMED FRAUDS</span>
-                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">4,073</p>
-                <span className="text-[11px] text-zinc-500">3.44% baseline incidence</span>
+                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">{queues.length > 0 ? fmtInt(totalFrauds) : "—"}</p>
+                <span className="text-[11px] text-zinc-500">{totalQueueVolume > 0 ? `${((totalFrauds / totalQueueVolume) * 100).toFixed(2)}% incidence` : "—"}</span>
               </div>
 
               <div className="p-5 rounded-2xl bg-[#0c1017] border border-white/[0.08] shadow-xl">
                 <span className="text-[10px] text-zinc-500 uppercase font-semibold">CRITICAL BLOCK PRECISION</span>
-                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">87.35%</p>
+                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">{criticalRow ? `${criticalRow.fraudRate.toFixed(2)}%` : "—"}</p>
                 <span className="text-[11px] text-zinc-500">Tau &gt;= 0.75</span>
               </div>
 
               <div className="p-5 rounded-2xl bg-[#0c1017] border border-white/[0.08] shadow-xl">
                 <span className="text-[10px] text-zinc-500 uppercase font-semibold">AUTO-APPROVE RATE</span>
-                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">94.50%</p>
+                <p className="text-2xl sm:text-3xl font-extrabold text-white my-1.5">{lowRow ? `${lowRow.share.toFixed(2)}%` : "—"}</p>
                 <span className="text-[11px] text-zinc-500">Tau &lt; 0.25</span>
               </div>
             </div>
@@ -353,6 +347,11 @@ export default function AnalyticsPage() {
         ) : (
           /* TAB 2: LIVE OPERATIONS */
           <div className="space-y-6">
+            {liveError && <BackendError reason={liveError} onRetry={() => loadData(false)} />}
+            {isDemoData(live) && <NoticeBanner>Demo mode: live figures below are sample data.</NoticeBanner>}
+            {!liveError && live && liveTotal === 0 && (
+              <NoticeBanner>No data yet: the backend reports zero transactions for this window.</NoticeBanner>
+            )}
             <div className="flex items-center justify-between p-4 rounded-xl bg-[#0c1017] border border-white/[0.08] font-mono text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#10b981]" />
@@ -396,9 +395,9 @@ export default function AnalyticsPage() {
                 <span className="text-[11px] text-zinc-400">Triage escalated</span>
               </div>
               <div className="p-5 rounded-2xl bg-[#0c1017] border border-white/[0.08] shadow-xl">
-                <span className="text-[10px] text-zinc-500 uppercase font-semibold">Observed P50 / P95 Latency</span>
+                <span className="text-[10px] text-zinc-500 uppercase font-semibold">Mean / P95 Latency</span>
                 <p className="text-2xl sm:text-3xl font-bold text-[#C7F36B] my-1">
-                  {Math.round(live?.mean_latency_ms ?? 120)} / {Math.round(live?.p95_latency_ms ?? 4895)} ms
+                  {fmtMs(live?.mean_latency_ms)} / {fmtMs(live?.p95_latency_ms)} ms
                 </p>
                 <span className="text-[11px] text-zinc-400">End-to-end (n = {live?.today_transactions ?? 0})</span>
               </div>
@@ -419,6 +418,9 @@ export default function AnalyticsPage() {
                 </div>
 
                 <div className="h-[200px] w-full">
+                  {!hasLatencyTrend ? (
+                    <div className="h-full flex items-center justify-center text-xs font-mono text-zinc-500">No data yet</div>
+                  ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={liveHourlyTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                       <defs>
@@ -442,6 +444,7 @@ export default function AnalyticsPage() {
                       <Area type="monotone" dataKey="p95" name="Latency (ms)" stroke="#3395ff" strokeWidth={2} fillOpacity={1} fill="url(#liveLatencyGrad)" />
                     </AreaChart>
                   </ResponsiveContainer>
+                  )}
                 </div>
               </div>
 
@@ -481,7 +484,7 @@ export default function AnalyticsPage() {
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-lg font-bold font-mono text-white">{live?.today_transactions || 14}</span>
+                    <span className="text-lg font-bold font-mono text-white">{liveTotal}</span>
                     <span className="text-[9px] font-mono text-zinc-500 uppercase">Live Cases</span>
                   </div>
                 </div>
