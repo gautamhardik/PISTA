@@ -68,6 +68,7 @@
 | T1 | 2026-12-04 | Baseline test run before fixes | `python -m pytest -q` in `backend/`: 12 passed | — | Tests have weak assertions |
 | T2 | 2026-12-04 | After fix pass (+23 tests in `tests/test_hardening.py`) | `python -m pytest -q`: 35 passed; `ruff check backend/app backend/tests`: clean; `ruff check --select S --ignore S101 backend/app`: clean | +23 tests | Local run, Python 3.13.9, Windows |
 | T4 | 2026-12-04 | First GitHub Actions run on `937ca98` | Run 47370456201: backend (lint, security lint, tests) and frontend (type check, build) jobs passed; ESLint step is non-blocking | — | Source: `gh run watch` output |
+| T6 | 2026-12-04 | GitHub Actions on `35933c6` (lint now blocking) | Run 47376288489: attempt 1 failed in the frontend Build step (`next/font/google` could not download the Outfit font); attempt 2 passed all steps with no code change | — | Build depends on fonts.gstatic.com being reachable |
 | T5 | 2026-12-04 | Frontend lint fix | `eslint src`: 0 errors, 47 warnings (was 24 errors); `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered; `npm run lint`: exit 0 | -24 errors | Local run; pages not exercised in a browser |
 | T3 | 2026-12-04 | Frontend after fix pass | `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered (reported by the frontend work, tsc re-run confirmed); `eslint src`: 24 errors, 49 warnings | — | Lint not clean |
 
@@ -106,6 +107,7 @@
 - Not verified: the new GitLab jobs (`gitleaks`, security lint) have not run on a GitLab runner. The GitHub workflow has run and passed (T4).
 - Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but not installed or run locally); Docker images not built after the Dockerfile change (non-root user).
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser. This includes the reload/retry buttons after the data-loading restructure of 2026-12-04.
+- The frontend build downloads Google Fonts at build time (`next/font/google` in `frontend/src/app/layout.tsx`), so CI can fail when that download fails (seen once, T6). Self-hosting the font with `next/font/local` would remove the dependency.
 - Frontend ESLint: 0 errors, 47 warnings (unused imports, `react-hooks/exhaustive-deps`).
 - `SUBMISSION.md` video narration and `.gitlab/duo` flow texts still describe an autonomous agent; `scripts/duo_agent_demo.py` is a scripted walkthrough.
 - Frontend home/model pages still show static metric text (PR-AUC 0.5450, ROC-AUC 0.9130, "PostgreSQL 16"); `src/lib/store.tsx` seeds one sample case.
