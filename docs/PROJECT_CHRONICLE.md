@@ -25,7 +25,7 @@
 | Key external rules / decisions | Repo is public on GitHub (`gautamhardik/PISTA`), MIT licence |
 
 ## 2. Current State & Next Steps
-**Live / pending:** GitHub and GitLab `main` carry the fix pass. The Vercel sites do NOT: checked 2026-12-04, both still serve the pre-fix build (see §11). GitHub has no deployment records for the repo, so Vercel is not deploying from git pushes [inferred]; a manual deploy is needed.
+**Live / pending:** GitHub and GitLab `main` carry the fix pass, and both Vercel projects were deployed by hand with the Vercel CLI on 2026-12-04 (backend `backend-hhsdtujgc`, frontend `frontend-8ikn3he0q`). Git pushes do not trigger Vercel deployments (GitHub shows no deployment records), so every code change needs a manual `vercel deploy --prod` in `backend/` and `frontend/`.
 
 **Prioritised queue:**
 1. **[P0]** Rotate Neon DB password and Razorpay key/webhook secret (user) — *done when:* old values are rejected by the providers.
@@ -72,6 +72,7 @@
 | T7 | 2026-12-04 | Frontend lint warnings removed | `eslint src`: 0 problems (was 47 warnings); `tsc --noEmit`: exit 0; `next build`: compiled | -47 warnings | Local run |
 | T9 | 2026-12-04 | GitLab pipeline 3154863948 on `2c4fbbe` (scan without caches) | All 12 automated jobs passed, including `secure:secret_detection` and both Docker image builds; pipeline status `manual`, waiting on `govern:human_approval_gate` | — | Source: GitLab pipelines API |
 | T8 | 2026-12-04 | First GitLab pipeline with the new CI (`9543855`, pipeline 3154840495) | Passed: `lint:backend`, `lint:frontend`, `verify:test_suites`, `verify:latency_benchmark`, `secure:security_lint`, `secure:crypto_hmac_audit`. Failed: `secure:secret_detection`. Skipped: 6 later jobs | — | Source: GitLab pipelines API; cause of failure not yet known |
+| T10 | 2026-12-04 | Vercel production backend after bundling libgomp | `/readiness` 200 `model_loaded: true` (3 of 3 probes); `/predict` 200 with real score; CORS header allows the frontend origin; `/analytics/live?timeframe=forever` 400 (new code) | — | Source: curl against the live URLs |
 | T5 | 2026-12-04 | Frontend lint fix | `eslint src`: 0 errors, 47 warnings (was 24 errors); `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered; `npm run lint`: exit 0 | -24 errors | Local run; pages not exercised in a browser |
 | T3 | 2026-12-04 | Frontend after fix pass | `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered (reported by the frontend work, tsc re-run confirmed); `eslint src`: 24 errors, 49 warnings | — | Lint not clean |
 
@@ -107,7 +108,10 @@
 - Notebooks 3, 4, 5 report different values for the same quantities (F1 at 0.5: 0.3854 vs 0.285); artifacts come from different runs.
 - ML methodology findings (audit §4) are not fixable without the raw data and a retrain.
 - No real user authentication; only an optional shared API key. The case audit actor is a self-declared `X-Actor` header.
-- Live Vercel backend (`backend-ten-dusky-28.vercel.app`, probed 2026-12-04 with curl): `/readiness` returns 404, `/api/v1/health` returns `status: ready` with `model_loaded: false`, `/analytics/summary` returns the old hard-coded table (4,148 frauds), `/analytics/live?timeframe=forever` returns 200 with scaled numbers. This is the pre-fix code, and with no model loaded its `/predict` serves the old hard-coded scores. Live frontend (`frontend-sigma-vert-50.vercel.app`) responds with `Age` of about 21 days, also pre-fix.
+- Vercel deployment (2026-12-04, via CLI): production env vars set on the backend project: `DATABASE_URL=sqlite:////tmp/pista.db` (ephemeral: data is lost whenever the function instance recycles), `ALLOWED_ORIGINS=` the frontend URL. Frontend project: `NEXT_PUBLIC_API_URL=` the backend URL. No `PISTA_API_KEY` and no Razorpay variables are set, so the live API is open and the payment endpoints answer 503. Demo mode is off.
+- Vercel production could not load LightGBM (`libgomp.so.1: cannot open shared object file`) while preview deployments of the identical build could; cause of the difference not found. Fixed by bundling the library: `backend/vendor/libgomp.so.1` (copy from the scikit-learn Linux wheel, internal name patched, see `backend/vendor/NOTICE.md`), loaded by `_ensure_openmp()` in `model_service.py` only when the host has none. After the fix production `/readiness` returns 200 with `model_loaded: true` and `/api/v1/predict` returns a real model score (raw 0.6946, calibrated 0.1007 for the test payload, response source: curl).
+- Not verified: the frontend pages in a browser against the live backend (only that the bundle contains the backend URL and that CORS allows the frontend origin).
+- The old `pista` Vercel project (no domain) and the other projects in the same Vercel account were not touched.
 - Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but never run against a database). The Docker images build in GitLab CI (T9) but the containers were not run.
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser. This includes the reload/retry buttons after the data-loading restructure of 2026-12-04.
 - Font rendering after the switch to `@fontsource` was not checked in a browser.
@@ -158,6 +162,7 @@ PISTA/
 - **Then (user request): pushed to GitLab.** `main` fast-forwarded from `788d408` to `9543855` on `gitlab.com/gautamhardik/pista-devsecops-autopilot` (remote `gitlab` added locally). Pipeline result: see T8.
 - **Then: GitLab secret scan failure diagnosed.** The public report artifact of job 18659762133 lists 2 findings, both rule `gitlab-cicd-job-token` in `frontend/.next/cache/turbopack/.../00000005.sst`: the restored CI build cache, not a tracked file. Fix: `~ .gitlab-ci.yml`, the scan job now runs with `cache: []` and `dependencies: []`, plus `--verbose` so findings print (redacted) in the log.
 - **Then: checked the Vercel deployments.** Neither redeployed; details in §11. No change made to the deployments.
+- **Then (user request): deployed both to Vercel with the CLI.** `+ backend/vendor/libgomp.so.1`, `+ backend/vendor/NOTICE.md`, `~ backend/app/services/model_service.py` (`_ensure_openmp`), `~ backend/.gitignore`, `~ frontend/.gitignore` (Vercel CLI added `.env*` and `.vercel`). Backend project env: `DATABASE_URL`, `ALLOWED_ORIGINS` (values not recorded here); frontend project env: `NEXT_PUBLIC_API_URL`. First two backend production deploys still had no model (host lacks libgomp); third deploy with the bundled library loads it. Several earlier deploy attempts printed `Error: fetch failed` from the CLI while the deployment itself completed.
 - **Next:** see §2.
 
 ## 14. Glossary

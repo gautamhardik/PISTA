@@ -1,10 +1,37 @@
 import os
+import sys
+import ctypes
 import json
 import joblib
 import pandas as pd
 import numpy as np
 from app.core.config import settings
 from app.core.logging import logger
+
+def _ensure_openmp() -> None:
+    """
+    LightGBM needs the OpenMP runtime (libgomp.so.1) on Linux. Some serverless images
+    do not ship it. When the host has none, load the copy bundled in backend/vendor/.
+    The bundled file has its internal name set to libgomp.so.1 so the dynamic linker
+    reuses it when LightGBM asks for that name.
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        ctypes.CDLL("libgomp.so.1")
+        return
+    except OSError:
+        pass
+    bundled = os.path.join(settings.BASE_DIR, "vendor", "libgomp.so.1")
+    if os.path.exists(bundled):
+        try:
+            ctypes.CDLL(bundled, mode=ctypes.RTLD_GLOBAL)
+            logger.info("Host has no libgomp; loaded the bundled copy.")
+        except OSError as e:
+            logger.error(f"Could not load the bundled libgomp: {e}")
+    else:
+        logger.error("Host has no libgomp and no bundled copy was found.")
+
 
 class ModelNotReadyError(RuntimeError):
     """Raised when a score is requested but no model is loaded."""
@@ -29,6 +56,7 @@ class ModelService:
             logger.info("Loading champion and challenger artifacts...")
 
             # 1. Load Champion Model
+            _ensure_openmp()
             if os.path.exists(settings.MODEL_PATH):
                 try:
                     self.model = joblib.load(settings.MODEL_PATH)
