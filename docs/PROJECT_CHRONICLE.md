@@ -28,6 +28,7 @@
 **Live / pending:** fix pass pushed to GitHub `main` (`55bbd6f`, `937ca98`). GitHub Actions CI passes on `937ca98`. Whether the Vercel deployments rebuilt from this push, and the GitLab mirror, have not been checked.
 
 **Prioritised queue:**
+0. **[P0]** Read the `secure:secret_detection` job log on GitLab (job 18659762133) and fix the finding or the job — *done when:* the GitLab pipeline passes the secure stage.
 1. **[P0]** Rotate Neon DB password and Razorpay key/webhook secret (user) — *done when:* old values are rejected by the providers.
 2. **[P0]** Remove leaked values from git history (needs force-push; user decision) — *done when:* `git log -S` finds neither value.
 3. **[P1]** ML: create an untouched test split, fit calibrator out-of-sample, persist encoders, make serving features match training — *done when:* notebooks rerun end to end from raw data and one run produces all shipped artifacts.
@@ -70,6 +71,7 @@
 | T4 | 2026-12-04 | First GitHub Actions run on `937ca98` | Run 47370456201: backend (lint, security lint, tests) and frontend (type check, build) jobs passed; ESLint step is non-blocking | — | Source: `gh run watch` output |
 | T6 | 2026-12-04 | GitHub Actions on `35933c6` (lint now blocking) | Run 47376288489: attempt 1 failed in the frontend Build step (`next/font/google` could not download the Outfit font); attempt 2 passed all steps with no code change | — | Build depends on fonts.gstatic.com being reachable |
 | T7 | 2026-12-04 | Frontend lint warnings removed | `eslint src`: 0 problems (was 47 warnings); `tsc --noEmit`: exit 0; `next build`: compiled | -47 warnings | Local run |
+| T8 | 2026-12-04 | First GitLab pipeline with the new CI (`9543855`, pipeline 3154840495) | Passed: `lint:backend`, `lint:frontend`, `verify:test_suites`, `verify:latency_benchmark`, `secure:security_lint`, `secure:crypto_hmac_audit`. Failed: `secure:secret_detection`. Skipped: 6 later jobs | — | Source: GitLab pipelines API; cause of failure not yet known |
 | T5 | 2026-12-04 | Frontend lint fix | `eslint src`: 0 errors, 47 warnings (was 24 errors); `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered; `npm run lint`: exit 0 | -24 errors | Local run; pages not exercised in a browser |
 | T3 | 2026-12-04 | Frontend after fix pass | `tsc --noEmit`: exit 0; `next build`: 10 routes prerendered (reported by the frontend work, tsc re-run confirmed); `eslint src`: 24 errors, 49 warnings | — | Lint not clean |
 
@@ -105,7 +107,7 @@
 - Notebooks 3, 4, 5 report different values for the same quantities (F1 at 0.5: 0.3854 vs 0.285); artifacts come from different runs.
 - ML methodology findings (audit §4) are not fixable without the raw data and a retrain.
 - No real user authentication; only an optional shared API key. The case audit actor is a self-declared `X-Actor` header.
-- Not verified: the new GitLab jobs (`gitleaks`, security lint) have not run on a GitLab runner. The GitHub workflow has run and passed (T4).
+- GitLab pipeline 3154840495 on `9543855` failed at `secure:secret_detection` (gitleaks, blocking). The job log needs a GitLab login and has not been read, so it is unknown whether gitleaks found something in the tree or the job itself is misconfigured. Later stages (package, configure, monitor, govern) were skipped and remain unverified.
 - Not verified: PostgreSQL path (`psycopg2-binary` added to requirements but not installed or run locally); Docker images not built after the Dockerfile change (non-root user).
 - Not verified: frontend against a live backend, and demo mode, were not exercised in a browser. This includes the reload/retry buttons after the data-loading restructure of 2026-12-04.
 - Font rendering after the switch to `@fontsource` was not checked in a browser.
@@ -153,6 +155,7 @@ PISTA/
 - **Then (user request): frontend lint errors fixed.** `~ frontend/src/app/{activity,analytics,cases,chargebacks,settings}/page.tsx` (data loading moved into the effect with a `reloadKey` state; buttons and retry bump the key), `~ analyze/page.tsx` (typed Razorpay objects, static import of `presets.json` instead of `require`), `~ result/page.tsx`, `~ lib/api.ts` (`any` replaced with `unknown` or concrete types), `~ components/visuals/{ParticleField,RiskScoreRing}.tsx`. ESLint is now a blocking step in `.github/workflows/ci.yml` and in the `lint:frontend` job of `.gitlab-ci.yml`. Behaviour change: on the analytics page the spinner on a timeframe change is set in the click handler. 47 lint warnings (unused imports, hook dependencies) remain.
 - **Then (user approved): fonts self-hosted.** `~ frontend/src/app/layout.tsx` (the six `next/font/google` families replaced by `@fontsource/*` latin CSS imports), `~ frontend/src/app/globals.css` (`--font-*` variables defined in `:root`), `~ frontend/package.json`, `~ package-lock.json` (+6 `@fontsource` packages, all OFL-licensed fonts). Local `next build` succeeds with 15 woff2 files bundled and no network download; `tsc` clean; lint 0 errors. Fonts were not compared visually in a browser; `next/font` fallback metric adjustment is no longer applied.
 - **Then (user request): 47 lint warnings fixed.** All were unused code: 41 unused imports removed across `frontend/src/app/*/page.tsx` and `lib/store.tsx`; `- PIE_TIER_COLORS` (analytics), `- copiedKey` state (settings), `- activeTab` state and its four hover handlers (home page; the value was never read), unused `model` destructure (result), and the unused text parameter of `api.submitDisputeEvidence` (the call is a simulation and never sent the text). No visible behaviour change intended; not checked in a browser.
+- **Then (user request): pushed to GitLab.** `main` fast-forwarded from `788d408` to `9543855` on `gitlab.com/gautamhardik/pista-devsecops-autopilot` (remote `gitlab` added locally). Pipeline result: see T8.
 - **Next:** see §2.
 
 ## 14. Glossary
